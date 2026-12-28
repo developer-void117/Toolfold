@@ -92,7 +92,7 @@ bool Window::Create(HINSTANCE instance) {
     wc.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&wc)) return false;
     const UINT dpi = GetDpiForSystem();
-    if (!CreateWindowExW(0, kWindowClass, L"Docshift", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    if (!CreateWindowExW(0, kWindowClass, L"Toolfold", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                          MulDiv(1360, dpi, 96), MulDiv(880, dpi, 96), nullptr, nullptr, instance, this)) {
         return false;
     }
@@ -166,7 +166,7 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
 }
 
 void Window::Fail(const wchar_t* text) {
-    MessageBoxW(hwnd_, text, L"Docshift", MB_OK | MB_ICONERROR);
+    MessageBoxW(hwnd_, text, L"Toolfold", MB_OK | MB_ICONERROR);
     DestroyWindow(hwnd_);
 }
 
@@ -195,8 +195,8 @@ void Window::StartWebView() {
                                }).Get());
             }).Get());
     if (!Ok(hr, L"Starting WebView2")) {
-        Fail(L"Docshift needs Microsoft Edge WebView2, which is missing on this PC. Search for \"WebView2 Runtime\" on "
-             L"microsoft.com, install it, and open Docshift again.");
+        Fail(L"Toolfold needs Microsoft Edge WebView2, which is missing on this PC. Search for \"WebView2 Runtime\" on "
+             L"microsoft.com, install it, and open Toolfold again.");
     }
 }
 
@@ -271,7 +271,7 @@ void Window::Ready(ICoreWebView2Controller* controller) {
                 args->get_ProcessFailedKind(&kind);
                 Log(L"Browser process failed: %d", static_cast<int>(kind));
                 if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
-                    Fail(L"Docshift stopped unexpectedly. Open it again to continue.");
+                    Fail(L"Toolfold stopped unexpectedly. Open it again to continue.");
                 } else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
                     view_->Reload();
                 }

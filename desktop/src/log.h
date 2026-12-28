@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <filesystem>
 
-// %LOCALAPPDATA%\Docshift, created on first use. Empty if unavailable.
+// %LOCALAPPDATA%\Toolfold, created on first use. Empty if unavailable.
 const std::filesystem::path& DataDir();
 
 // Appends one line to log.txt. At 256 KB the file becomes log.old.txt, so the

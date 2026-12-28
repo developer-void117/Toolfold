@@ -28,7 +28,7 @@ using Internet = std::unique_ptr<void, InternetCloser>;
 
 // Returns the HTTP status, or 0 if there was no usable answer.
 DWORD Get(const std::wstring& host, const std::wstring& path, size_t limit, std::string& body) {
-    Internet session(WinHttpOpen(L"Docshift", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
+    Internet session(WinHttpOpen(L"Toolfold", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
     if (!session) return 0;
     WinHttpSetTimeouts(session.get(), 10000, 10000, 15000, 30000);
     Internet connection(WinHttpConnect(session.get(), host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));

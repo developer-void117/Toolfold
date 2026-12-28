@@ -15,9 +15,9 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Docshift"
-      VALUE "ProductName", "Docshift"
-      VALUE "OriginalFilename", "Docshift.exe"
+      VALUE "FileDescription", "Toolfold"
+      VALUE "ProductName", "Toolfold"
+      VALUE "OriginalFilename", "Toolfold.exe"
     END
   END
   BLOCK "VarFileInfo"

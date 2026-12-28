@@ -1,0 +1,62 @@
+# Bug checklist
+
+What was found by running real public files through Toolfold, and where each one stands. `[x]` is fixed and checked again, `[ ]` is still open.
+
+Last full check: version 1.3.0, 29 December 2026.
+
+## PDF to Word: extra pages
+
+Page counts were measured by opening each Word file in LibreOffice. Microsoft Word has not been used for these checks.
+
+| Test file | Original | 1.2.0 | 1.3.0 |
+|---|---|---|---|
+| Tax guide | 142 | 206 | 145 |
+| Long report | 100 | 108 | 100 |
+| Government standard | 80 | 89 | 80 |
+| Paper, one column | 15 | 18 | 15 |
+| Paper, two columns (TraceMonkey) | 14 | 17 | 14 |
+| Paper, two columns (ResNet) | 12 | 18 | 13 |
+| Form W-9 | 6 | 8 | 6 |
+| Form 1040 | 2 | 4 | 4 |
+
+- [x] Paragraphs wrapped onto more lines than in the PDF
+- [x] Pages ran over by a line or two because the height was never worked out
+- [x] Page numbers and footers were pushed to a page of their own
+- [x] Flow charts, network diagrams and bar charts came out as broken tables
+- [x] Pictures or tables next to each other were stacked
+- [x] Columns started too low when a table reached the top of the page
+- [x] Large tables with small tables inside their cells ran over the page (now a picture when nothing else fits)
+- [ ] Very dense forms, such as Form 1040, take twice the pages and need touching up
+- [ ] Three pages of the tax guide still run onto the next page
+- [ ] The last page of the ResNet paper still runs over by a few lines
+- [ ] Pages printed sideways come through as pictures, so their words can't be edited
+
+## Photos
+
+- [x] "Balanced" returned photos unchanged when they had been compressed before
+- [x] "Resize" could make a file larger when the size stayed the same
+- [x] No way to reach a minimum size, which many online forms ask for
+- [ ] "Light" leaves a photo as it is when it can't be reduced without a visible change
+- [ ] Animated images are refused, because only the first frame would survive
+
+## Video
+
+- [x] Size limits are met: checked at 0.3, 0.5 and 1 MB
+- [x] An AV1 option made larger files than H.264 on the test PC, so it was left out
+- [ ] AVI and WMV files can't be opened
+- [ ] iPhone HEVC videos depend on the device being able to open them. Not tested
+- [ ] Long videos (over a few minutes) have not been tested
+
+## Other converters
+
+- [x] 15 Word, 9 PowerPoint and 6 of 7 Excel files convert to PDF without errors. The seventh is reported as empty
+- [ ] EMF and WMF pictures in Office files are left out
+- [ ] Excel colours set by conditional formatting are left out
+
+## Windows app
+
+- [x] An installed Docshift becomes Toolfold and keeps favourites and saved files
+- [x] Old shortcuts, the old entry in Settings > Apps and the old copy are removed
+- [ ] The app isn't signed, so Windows may show an "unknown publisher" warning
+- [ ] Printing from the app has not been tested
+- [ ] Only Chrome and the Windows app are tested. Firefox, Safari and phones are not

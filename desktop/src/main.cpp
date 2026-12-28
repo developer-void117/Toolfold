@@ -43,20 +43,22 @@ std::vector<std::wstring> Arguments() {
 
 // Asks a running copy to close and waits until it has.
 void StopRunningCopy() {
-    HWND running = FindWindowW(kWindowClass, nullptr);
-    if (!running) return;
-    DWORD id = 0;
-    GetWindowThreadProcessId(running, &id);
-    UniqueHandle process(OpenProcess(SYNCHRONIZE, FALSE, id));
-    PostMessageW(running, WM_CLOSE, 0, 0);
-    if (process) WaitForSingleObject(process.get(), 10000);
+    for (const wchar_t* name : {kWindowClass, kOldWindowClass}) {
+        HWND running = FindWindowW(name, nullptr);
+        if (!running) continue;
+        DWORD id = 0;
+        GetWindowThreadProcessId(running, &id);
+        UniqueHandle process(OpenProcess(SYNCHRONIZE, FALSE, id));
+        PostMessageW(running, WM_CLOSE, 0, 0);
+        if (process) WaitForSingleObject(process.get(), 10000);
+    }
 }
 
 int Ask(const wchar_t* title, const wchar_t* text, const std::vector<TASKDIALOG_BUTTON>& buttons) {
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hInstance = GetModuleHandleW(nullptr);
     config.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION;
-    config.pszWindowTitle = L"Docshift";
+    config.pszWindowTitle = L"Toolfold";
     config.pszMainIcon = MAKEINTRESOURCEW(IDI_APP);
     config.pszMainInstruction = title;
     config.pszContent = text;
@@ -73,7 +75,7 @@ int Main(HINSTANCE instance) {
     const auto has = [&](const wchar_t* name) { return std::find(args.begin(), args.end(), name) != args.end(); };
 
     if (has(L"--uninstall")) {
-        const int choice = has(L"--quiet") ? IDYES : Ask(L"Uninstall Docshift?",
+        const int choice = has(L"--quiet") ? IDYES : Ask(L"Uninstall Toolfold?",
                                L"This removes the app, its shortcuts and the files listed under Saved files. "
                                L"Files you downloaded to your own folders are kept.",
                                {{IDYES, L"Uninstall"}});
@@ -92,8 +94,12 @@ int Main(HINSTANCE instance) {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     }
 
-    if (!RunningInstalledCopy() && !has(L"--portable")) {
-        const int choice = has(L"--install") ? IDYES : Ask(L"Install Docshift?",
+    if (RunningOldCopy()) { // Just updated from the app's old name.
+        StopRunningCopy();
+        std::wstring error;
+        if (Install(error) && StartInstalledCopy()) return 0;
+    } else if (!RunningInstalledCopy() && !has(L"--portable")) {
+        const int choice = has(L"--install") ? IDYES : Ask(L"Install Toolfold?",
                                L"Installing adds a Desktop and Start menu shortcut. It does not need administrator "
                                L"rights, and you can uninstall it from Windows Settings.",
                                {{IDYES, L"Install"}, {IDNO, L"Run once without installing"}});
@@ -102,7 +108,7 @@ int Main(HINSTANCE instance) {
             StopRunningCopy();
             std::wstring error;
             const bool installed = Install(error);
-            if (!error.empty()) MessageBoxW(nullptr, error.c_str(), L"Docshift", MB_OK | MB_ICONWARNING);
+            if (!error.empty()) MessageBoxW(nullptr, error.c_str(), L"Toolfold", MB_OK | MB_ICONWARNING);
             if (installed) StartInstalledCopy();
             return installed ? 0 : 1;
         }
@@ -119,7 +125,8 @@ int Main(HINSTANCE instance) {
         }
         return 0;
     }
-    Log(L"Docshift " APP_VERSION L" started");
+    if (RunningInstalledCopy()) RemoveOldCopy();
+    Log(L"Toolfold " APP_VERSION L" started");
     return RunWindow(instance);
 }
 

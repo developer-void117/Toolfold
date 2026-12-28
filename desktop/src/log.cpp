@@ -1,5 +1,7 @@
 #include "log.h"
 
+#include "install.h"
+
 #include <knownfolders.h>
 #include <shlobj.h>
 
@@ -21,6 +23,22 @@ const std::filesystem::path& DataDir() {
             std::error_code ec;
             std::filesystem::create_directories(result, ec);
             if (ec) result.clear();
+            // Saved files made under the app's old name come along. A run-once copy leaves an installed one alone.
+            const std::filesystem::path before = std::filesystem::path(base) / OLD_ID;
+            if (!ec && std::filesystem::exists(before / L"WebView", ec) && !std::filesystem::exists(result / L"WebView", ec) &&
+                (RunningInstalledCopy() || RunningOldCopy() || !OldCopyInstalled())) {
+                // The browser engine may need a moment to let go of its files.
+                for (int i = 0; i < 40; ++i) {
+                    std::filesystem::rename(before / L"WebView", result / L"WebView", ec);
+                    if (!ec) break;
+                    Sleep(250);
+                }
+                if (ec) {
+                    result = before;  // Still in use: work from the old folder and try again next time.
+                } else {
+                    for (const wchar_t* name : {L"window.dat", L"theme.dat"}) std::filesystem::rename(before / name, result / name, ec);
+                }
+            }
         }
         CoTaskMemFree(base);
         return result;

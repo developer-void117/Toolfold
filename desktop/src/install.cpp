@@ -19,16 +19,20 @@ fs::path KnownFolder(REFKNOWNFOLDERID id) {
     return result;
 }
 
-fs::path InstallDir() {
+fs::path DirOf(const wchar_t* id) {
     const fs::path base = KnownFolder(FOLDERID_LocalAppData);
-    return base.empty() ? fs::path{} : base / L"Programs" / APP_ID;
+    return base.empty() ? fs::path{} : base / L"Programs" / id;
 }
+
+fs::path InstallDir() { return DirOf(APP_ID); }
 
 fs::path InstalledExe() { return InstallDir() / APP_ID L".exe"; }
 
-fs::path ShortcutIn(REFKNOWNFOLDERID id) {
+fs::path OldExe() { return DirOf(OLD_ID) / OLD_ID L".exe"; }
+
+fs::path ShortcutIn(REFKNOWNFOLDERID id, const wchar_t* name = APP_ID L".lnk") {
     const fs::path folder = KnownFolder(id);
-    return folder.empty() ? fs::path{} : folder / APP_ID L".lnk";
+    return folder.empty() ? fs::path{} : folder / name;
 }
 
 bool CreateShortcut(const fs::path& link, const fs::path& target) {
@@ -62,6 +66,39 @@ bool Launch(const std::wstring& exe, std::wstring command, DWORD flags) {
 }  // namespace
 
 bool RunningInstalledCopy() { return SamePath(ExePath(), InstalledExe().wstring()); }
+
+bool RunningOldCopy() { return SamePath(ExePath(), OldExe().wstring()); }
+
+bool OldCopyInstalled() {
+    std::error_code ec;
+    return fs::exists(OldExe(), ec);
+}
+
+void RemoveOldCopy() {
+    std::error_code ec;
+    if (!OldCopyInstalled()) return;
+    // A copy pinned to the taskbar keeps its place and opens the new one.
+    const fs::path pinned = KnownFolder(FOLDERID_RoamingAppData) /
+                            L"Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar" / OLD_ID L".lnk";
+    if (fs::exists(pinned, ec)) CreateShortcut(pinned, InstalledExe());
+    fs::remove(ShortcutIn(FOLDERID_Desktop, OLD_ID L".lnk"), ec);
+    fs::remove(ShortcutIn(FOLDERID_Programs, OLD_ID L".lnk"), ec);
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" OLD_ID);
+    // Only names the app creates. The exe may need a moment to be let go.
+    const fs::path exe = OldExe();
+    for (int i = 0; i < 20; ++i) {
+        fs::remove(exe, ec);
+        if (!ec) break;
+        Sleep(250);
+    }
+    fs::remove(exe.wstring() + L".old", ec);
+    fs::remove(exe.parent_path(), ec);
+    if (const fs::path data = KnownFolder(FOLDERID_LocalAppData) / OLD_ID; !fs::exists(data / L"WebView", ec)) {
+        for (const wchar_t* name : {L"window.dat", L"theme.dat", L"log.txt", L"log.old.txt"}) fs::remove(data / name, ec);
+        fs::remove(data, ec);
+    }
+    Log(L"Moved over from %s", OLD_ID);
+}
 
 bool Install(std::wstring& error) {
     const fs::path target = InstalledExe();

@@ -5,8 +5,8 @@
     red: ['#ff8272', '#d92a2b'], blue: ['#6ba1ff', '#2150dd'], green: ['#45d695', '#0a8250'], violet: ['#c09bff', '#7038de'], pink: ['#ff9bc8', '#d23a80'], amber: ['#ffcf5c', '#e88a0c'],
     orange: ['#ffa966', '#dd5312'], teal: ['#4fd8cb', '#0c7f80'], cyan: ['#62cdf7', '#1378b8'], slate: ['#93a2bd', '#4d5b77'], night: ['#4a5875', '#222b40'], paper: ['#ffffff', '#dde5f5'], sky: ['#9fd6ff', '#ffe3c4'],
   };
-  const FILE = { PDF: 'red', DOC: 'blue', XLS: 'green', CSV: 'green', ODS: 'green', JSON: 'teal', YAML: 'orange', JPG: 'violet', PNG: 'pink', WEBP: 'cyan', GIF: 'pink', SVG: 'amber', ICO: 'cyan', HEIC: 'violet', TXT: 'slate', MD: 'night', ZIP: 'amber', HTML: 'orange', PPT: 'orange', CODE: 'teal', LOCK: 'night' };
-  const NAME = { DOCX: 'DOC', XLSX: 'XLS', TSV: 'CSV', PPTX: 'PPT', LOCKED: 'LOCK', AVIF: 'WEBP', BMP: 'JPG', HEIF: 'HEIC' };
+  const FILE = { PDF: 'red', DOC: 'blue', XLS: 'green', CSV: 'green', ODS: 'green', JSON: 'teal', YAML: 'orange', JPG: 'violet', PNG: 'pink', WEBP: 'cyan', GIF: 'pink', SVG: 'amber', ICO: 'cyan', HEIC: 'violet', TXT: 'slate', MD: 'night', ZIP: 'amber', HTML: 'orange', PPT: 'orange', CODE: 'teal', LOCK: 'night', MP4: 'blue', MOV: 'violet', WEBM: 'teal', MKV: 'slate' };
+  const NAME = { DOCX: 'DOC', XLSX: 'XLS', TSV: 'CSV', PPTX: 'PPT', LOCKED: 'LOCK', AVIF: 'WEBP', BMP: 'JPG', HEIF: 'HEIC', M4V: 'MP4' };
   let count = 0;
 
   const at = (x, y, turn, body, k = 1) => `<g transform="translate(${x} ${y}) rotate(${turn})${k === 1 ? '' : ` scale(${k})`}">${body}</g>`;
@@ -20,9 +20,10 @@
   const lines = (c = '#fff') => line('M0 2h13M0 8h22M0 14h17', c);
   const cells = c => box(0, 0, 22, 16, 2.5, c) + line('M0 5.6h22M0 10.8h22M7.6 0v16M14.8 0v16', '#00000038', 1.4);
   const view = () => dot(5, 3.5, 3.2, '#ffe28a') + shape('M0 16l7-8 4.5 4.5L16 6l6 7v3z', '#fff');
+  const play = () => shape('M5-1l14 9-14 9z', '#fff', 'stroke="#fff" stroke-width="2" stroke-linejoin="round"');
   const INSIDE = {
     PDF: () => box(0, 0, 9, 9, 2, '#fff') + line('M13 1.5h9M13 7h9M0 14h22'), DOC: lines, TXT: () => word(6, 14, 17, 'T') + line('M14 3h8M14 8.5h8M14 14h8', '#fff', 2.2), XLS: () => cells('#fff'), CSV: () => cells('#fff'), ODS: () => cells('#fff'),
-    JPG: view, PNG: view, WEBP: view, GIF: view, SVG: view, HEIC: view, ICO: () => shape('M11-1l3 6.3 7 .8-5.200 4.700 1.500 6.800L11 13.200 4.700 16.600l1.500-6.800L1 5.100l7-.8z', '#fff'),
+    JPG: view, PNG: view, WEBP: view, GIF: view, SVG: view, HEIC: view, MP4: play, MOV: play, WEBM: play, MKV: play, ICO: () => shape('M11-1l3 6.3 7 .8-5.200 4.700 1.500 6.800L11 13.200 4.700 16.600l1.500-6.800L1 5.100l7-.8z', '#fff'),
     MD: () => word(11, 15, 19, '#'), JSON: () => word(11, 14, 18, '{ }'), YAML: () => word(11, 14, 18, '- :'), HTML: () => word(11, 13, 15, '&lt;/&gt;'), CODE: () => line('M1 2l6 6-6 6M11 14h10', '#fff', 3),
     ZIP: () => [0, 4, 8].map(y => box(8, y, 4, 2.6, 0.6, '#fff') + box(11, y + 2, 4, 2.6, 0.6, '#fff')).join('') + box(8, 12, 7, 6, 2, '#fff'), PPT: () => shape('M10 0a8 8 0 1 0 8 8h-8z', '#fff') + shape('M13-2a7 7 0 0 1 7 7h-7z', '#ffffffb0'),
     LOCK: () => box(4, 6, 14, 11, 3, '#fff') + line('M7 6V3.500a4 4 0 0 1 8 0V6', '#fff', 2.400),
@@ -75,6 +76,7 @@
     'unlock-pdf': a => a.file('PDF', 10, 5, -6, 1.08) + a.lock(39, 23, 4, 'green', true),
     'redact-pdf': a => a.page(15, 4, 0, a.text(6, 7, 29, 7), 42, 51) + box(19, 20, 25, 7.500, 1.500, '#111827') + box(31, 31.500, 24, 7.500, 1.500, '#111827') + a.badge('eraser', 58, 47, 10, 'red'),
     'reduce-image': a => box(5, 5, 48, 38, 5, 'none', 'stroke="#8ea4d0" stroke-width="2" stroke-dasharray="4 3.500"') + a.photo(35, 28, 32, 27, 0) + line('M14 14l14 11M28.500 17v8.500h-9', a.ink('violet'), 4),
+    'reduce-video': a => a.tile(5, 7, 54, 42, 'night', [6, 15, 24, 33].map(y => box(4, y, 5, 5, 1.200, '#ffffffa0') + box(45, y, 5, 5, 1.200, '#ffffffa0')).join('') + box(12, 5, 30, 32, 3, a.ink('violet')) + shape('M22 14l12 7-12 7z', '#fff', 'stroke="#fff" stroke-width="2" stroke-linejoin="round"')) + a.badge('minimize-2', 57, 45, 11, 'blue'),
     'resize-image': a => a.photo(12, 9, 48, 40, 0, 'cyan', 'violet') + [[12, 9], [60, 9], [12, 49], [60, 49]].map(([x, y]) => box(x - 4.500, y - 4.500, 9, 9, 2.500, '#fff', `stroke="${INK.blue[1]}" stroke-width="2.600"`)).join(''),
     'watermark-image': a => a.photo(7, 7, 56, 44, -3, 'orange', 'violet') + dot(47, 37, 12, '#fff', 'opacity=".92"') + dot(47, 37, 8.500, 'none', `stroke="${INK.violet[1]}" stroke-width="2.400"`) + line('M50 34a4.300 4.300 0 1 0 0 6', a.ink('violet'), 2.600),
     'clean-image': a => a.photo(5, 13, 46, 38, -5) + at(41, 6, 6, shape('M13 0a13 13 0 0 1 13 13c0 9-13 21-13 21S0 22 0 13A13 13 0 0 1 13 0z', a.ink('red')) + dot(13, 12.500, 5, '#fff')) + line('M40 45L67 8', '#fff', 7) + line('M40 45L67 8', a.ink('night'), 3.600),

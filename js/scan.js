@@ -186,7 +186,7 @@ const cellValue = s => { const t = s.trim(); return /^-?(\d{1,3}(,\d{3})+|\d{1,1
 /* The tables on a page as rows of text: ruled ones first, then words that line up. */
 function tablesOn(info, ink) {
   const out = [], say = runs => runText(runs).trim(), blockText = b => b.type === 'table' ? b.rows.map(r => r.map(say).join(' ')).join('\n') : b.runs ? say(b.runs) : '';
-  for (const b of pageLayout(info, ink).bands.flatMap(b => b.cols.flatMap(c => c.blocks))) {
+  for (const b of pageLayout(info, ink).bands.flatMap(b => b.cols.flatMap(c => c.blocks)).flatMap(b => b.items || [b])) {
     if (b.type === 'table') out.push(b.rows.map(r => r.map(say)));
     if (b.type !== 'grid') continue;
     const at = v => b.cols.findIndex(x => Math.abs(x - v) < 0.5), rows = [];

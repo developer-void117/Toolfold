@@ -319,3 +319,6 @@ pre{margin:0;font:15px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;
   .results .rows li{flex-wrap:wrap}.results .rows .solid{width:100%}
 }
 @media(prefers-reduced-motion:reduce){*,::before{transition:none!important;animation:none!important}}
+
+.film video,.viewer video{display:block;width:100%;max-height:min(60vh,560px);border-radius:14px;background:#05070f}.film{margin-bottom:12px}.quick .label:not(:first-child){margin-top:6px}
+.side .go{position:sticky;bottom:14px;z-index:2}

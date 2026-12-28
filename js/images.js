@@ -52,38 +52,74 @@ async function encodeImage(c, type, q) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
   return new Blob([UPNG.encode([d.data.buffer], c.width, c.height, Math.max(8, Math.min(256, Math.round(q * 3.2))))], { type: 'image/png' });
 }
+/* How many dots to an inch, written into the file so it prints at the right size. */
+async function withDpi(blob, type, dpi) {
+  const b = await bytes(blob);
+  if (type === 'jpg' && b[2] === 0xff && b[3] === 0xe0) { b[13] = 1; b[14] = b[16] = dpi >> 8; b[15] = b[17] = dpi & 255; return new Blob([b], { type: MIME.jpg }); }
+  if (type === 'png') {
+    const c = new Uint8Array(21), v = new DataView(c.buffer), m = Math.round(dpi / 0.0254); v.setUint32(0, 9); c.set([112, 72, 89, 115], 4); v.setUint32(8, m); v.setUint32(12, m); c[16] = 1;
+    let crc = -1; for (const x of c.subarray(4, 17)) { crc ^= x; for (let i = 0; i < 8; i++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); } v.setUint32(17, ~crc >>> 0);
+    return new Blob([b.subarray(0, 33), c, b.subarray(33)], { type: MIME.png });
+  }
+  return blob;
+}
+/* Some forms refuse files that are too small. A JPG can carry blank filler that programs skip. */
+async function padded(blob, want) {
+  const b = await bytes(blob), out = [b.subarray(0, 2)]; let need_ = want - b.length;
+  while (need_ > 0) { const n = Math.min(65533, Math.max(0, need_ - 4)), c = new Uint8Array(n + 4); c.set([0xff, 0xfe, (n + 2) >> 8, (n + 2) & 255]); out.push(c); need_ -= n + 4; }
+  return new Blob([...out, b.subarray(2)], { type: MIME.jpg });
+}
+/* The best quality at or under `limit` bytes. Null when even the lowest is too large. */
+async function bestUnder(c, type, limit, top, low = 30) {
+  let lo = low, hi = type === 'png' ? 80 : top, best = null, last;
+  if (type === 'png') { const whole = await encodeImage(c, type, 100); if (whole.size <= limit) return { b: whole, last: whole }; }
+  while (lo <= hi) { const q = (lo + hi) >> 1; last = await encodeImage(c, type, q); if (last.size <= limit) { best = last; lo = q + 1; } else hi = q - 1; if (type === 'png' && !best && last.size > limit * 3) break; await breathe(); }
+  return { b: best, last };
+}
+const seeThrough = c => { const s = paint(c, Math.min(300, c.width), Math.min(300, c.height)), d = s.getContext('2d').getImageData(0, 0, s.width, s.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true; return false; };
+const LEVELS = { high: { q: 88, aim: 0.92, low: 78, by: 5 }, mid: { q: 75, aim: 0.8 }, low: { q: 50, aim: 0.45 } };
+
 async function reduce(f, o) {
   if (await moves(f)) throw new Problem('Animated images can’t be reduced without losing the animation.');
-  const type = typeOf(f, o), img = await loadImage(f), k = o.side === '0' ? 1 : Math.min(1, o.side / Math.max(img.width, img.height));
-  const same = type === extOf(f.name) && k === 1, back = type === 'jpg' ? '#fff' : null;
-  let c = paint(img, img.width * k, img.height * k, back), b, note = '';
-  if (o.level !== 'limit') b = await encodeImage(c, type, { high: type === 'png' ? 100 : 88, mid: 75, low: 50 }[o.level]);
-  else {
-    const limit = o.kb * 1000;
-    if (same && f.size <= limit) b = f;
-    else {
-      const [w0, h0] = [c.width, c.height];
-      for (let pass = 0; pass < 9; pass++) {
-        let lo = 40, hi = type === 'png' ? 80 : 92, best = null, last;
-        while (lo <= hi) { const q = (lo + hi) >> 1; last = await encodeImage(c, type, q); if (last.size <= limit) { best = last; lo = q + 1; } else hi = q - 1; if (type === 'png' && !best && last.size > limit * 3) break; }
-        b = best || last;
-        if (best || Math.max(c.width, c.height) <= 64) break;
-        const s = Math.max(0.35, Math.min(0.88, Math.sqrt(limit / last.size)));
-        c = paint(img, c.width * s, c.height * s, back);
-        await breathe();
-      }
-      note = b.size > limit ? 'As small as it can go' : c.width !== w0 ? `Resized to ${c.width} × ${c.height} to fit` : '';
-    }
+  if (o.type === 'best') { // try them all and keep the smallest
+    const i = await loadImage(f), clear = !['jpg', 'heic'].includes(extOf(f.name)) && seeThrough(i), all = [];
+    for (const type of clear ? ['webp', 'png'] : ['webp', 'jpg', ...(extOf(f.name) === 'png' ? ['png'] : [])]) all.push((await reduce(f, { ...o, type }))[0]);
+    const r = all.sort((a, b) => a.blob.size - b.blob.size)[0]; r.note += ` · ${extOf(r.name).toUpperCase()} was smallest`; return [r];
   }
-  if (same && b.size >= f.size) { b = f; note = 'Already this small, so it was left as it is'; }
+  const type = typeOf(f, o), img = await loadImage(f), side = o.side === 'own' ? o.px : +o.side, k = side ? Math.min(1, side / Math.max(img.width, img.height)) : 1;
+  const same = type === extOf(f.name) && k === 1, back = type === 'jpg' ? '#fff' : null, notes = [];
+  let c = paint(img, img.width * k, img.height * k, back), b;
+  const fit = o.level === 'limit' || o.level === 'part', limit = o.level === 'part' ? f.size * o.part / 100 : o.kb * 1000, least = o.level === 'limit' && o.least > 0 ? o.least * 1000 : 0;
+  if (least >= limit) throw new Problem('“At least” has to be smaller than the limit.');
+  if (!fit) {
+    const l = LEVELS[o.level]; b = await encodeImage(c, type, l ? (o.level === 'high' && type === 'png' ? 100 : l.q) : o.q);
+    // already squeezed before? go further until there is a real difference
+    if (l && type === extOf(f.name)) for (let by = l.by || 12, q = l.q - by; q >= (l.low || 26) && b.size > f.size * l.aim * k * k; q -= by) { const n = await encodeImage(c, type, q); if (n.size < b.size) b = n; await breathe(); }
+  } else if (same && f.size <= limit && f.size >= least) b = f;
+  else {
+    const w0 = c.width;
+    for (let pass = 0; pass < 9; pass++) {
+      const r = await bestUnder(c, type, limit, least ? 100 : 92, 40); b = r.b || r.last;
+      if (r.b || Math.max(c.width, c.height) <= 64) break;
+      const s = Math.max(0.35, Math.min(0.88, Math.sqrt(limit / r.last.size))); c = paint(img, c.width * s, c.height * s, back); await breathe();
+    }
+    if (b.size > limit) notes.push('As small as it can go'); else if (c.width !== w0) notes.push(`Resized to ${c.width} × ${c.height} to fit`);
+    if (b.size < least) { if (type === 'jpg') { b = await padded(b, Math.round((least + Math.min(limit, least * 1.1)) / 2)); notes.push('Blank filler added to reach your minimum'); } else notes.push('Smaller than your minimum. Save as JPG to reach it'); }
+  }
+  if (same && b !== f && b.size >= f.size && f.size >= least) b = f;
+  if (b === f) notes.push(fit ? 'Already under the limit, so it was left as it is' : 'Already as small as this quality gets, so it was left as it is');
+  else if (k < 1 && !notes.some(n => n.startsWith('Resized'))) notes.push(`${c.width} × ${c.height}`);
   const less = Math.round((1 - b.size / f.size) * 100);
-  return [{ before: f, ...make(`${stem(f.name)}-small.${type}`, new Blob([b], { type: MIME[type] }), [less > 0 ? `${less}% smaller than ${size(f.size)}` : '', note].filter(Boolean).join(' · ')) }];
+  return [{ before: f, ...make(`${stem(f.name)}-small.${type}`, new Blob([b], { type: MIME[type] }), [less > 0 ? `${less}% smaller than ${size(f.size)}` : '', ...notes].filter(Boolean).join(' · ')) }];
 }
 
 const picTool = t => tool({ cat: 'images', accept: PICS, each: true, ...t });
 picTool({ id: 'reduce-image', name: 'Reduce image size', desc: 'Make photos smaller, or fit them under a KB limit.', icon: 'minimize-2', words: 'compress kb smaller', accept: ['jpg', 'png', 'webp', 'heic'], verb: 'Reduce', run: reduce,
-  opts: [{ id: 'level', label: 'Quality', value: 'mid', choices: [['high', 'Best quality'], ['mid', 'Balanced'], ['low', 'Smallest file'], ['limit', 'Under a size limit']] }, { id: 'kb', label: 'Limit in KB', type: 'number', value: 200, min: 5, max: 50000, show: o => o.level === 'limit' },
-    { id: 'side', label: 'Longest side', choices: [['0', 'Keep original'], ['3840', '3840 px (4K)'], ['1920', '1920 px (Full HD)'], ['1280', '1280 px'], ['800', '800 px']] }, SAVE] });
+  opts: [{ id: 'level', label: 'How much', value: 'mid', choices: [['high', 'Light (looks the same)'], ['mid', 'Balanced (best for most)'], ['low', 'Strong (smallest file)'], ['own', 'My own quality'], ['part', 'By percentage'], ['limit', 'To a size in KB']] },
+    { id: 'q', label: 'Quality', type: 'range', min: 5, max: 100, value: 70, unit: '%', show: o => o.level === 'own' }, { id: 'part', label: 'Shrink the file to', type: 'range', min: 5, max: 95, value: 50, step: 5, unit: '% of its size', show: o => o.level === 'part' },
+    { id: 'kb', label: 'No larger than (KB)', type: 'number', value: 200, min: 5, max: 50000, show: o => o.level === 'limit' }, { id: 'least', label: 'At least (KB), 0 if it doesn’t matter', type: 'number', value: 0, min: 0, max: 50000, show: o => o.level === 'limit' },
+    { id: 'side', label: 'Longest side', choices: [['0', 'Keep the size'], ['3840', '3840 px (4K)'], ['2560', '2560 px'], ['1920', '1920 px (Full HD)'], ['1280', '1280 px'], ['800', '800 px'], ['own', 'My own']] }, { id: 'px', label: 'Longest side in px', type: 'number', value: 1600, min: 16, max: 16000, show: o => o.side === 'own' },
+    { id: 'type', label: 'Save as', choices: [['same', 'Same as original'], ['jpg', 'JPG'], ['webp', 'WebP (smaller)'], ['png', 'PNG'], ['best', 'Smallest (tries each)']] }] });
 picTool({ id: 'convert-image', name: 'Convert images', desc: 'Change between JPG, PNG, WebP, iPhone HEIC and more.', icon: 'refresh-cw', words: 'format svg avif bmp gif heic iphone',
   opts: [{ id: 'type', label: 'Convert to', choices: [['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP']] }, { id: 'q', label: 'Quality', type: 'range', min: 30, max: 100, value: 90, unit: '%', show: o => o.type !== 'png' }],
   async run(f, o) { const still = await moves(f), i = await loadImage(f); return [make(`${stem(f.name)}.${o.type}`, await canvasBlob(paint(i, i.width, i.height, o.type === 'jpg' ? '#fff' : null), o.type, o.q / 100), still ? STILL : '')]; } });
@@ -103,19 +139,50 @@ picTool({ id: 'image-to-pdf', name: 'Images to PDF', desc: 'Put photos or scans 
     }
     return [await savePdf(d, files.length === 1 ? `${stem(files[0].name)}.pdf` : 'images.pdf', plural(files.length, 'page'))];
   } });
-picTool({ id: 'resize-image', name: 'Resize images', desc: 'Change the width and height, one or many at once.', icon: 'scaling', words: 'dimensions pixels scale passport instagram', verb: 'Resize',
-  opts: [{ id: 'how', label: 'Resize by', choices: [['width', 'Width'], ['height', 'Height'], ['percent', 'Percentage'], ['exact', 'Exact size']] }, { id: 'w', label: 'Width in px', type: 'number', value: 1200, min: 1, max: 16000, show: o => ['width', 'exact'].includes(o.how) }, { id: 'h', label: 'Height in px', type: 'number', value: 800, min: 1, max: 16000, show: o => ['height', 'exact'].includes(o.how) },
-    { id: 'p', label: 'Percent', type: 'number', value: 50, min: 1, max: 400, show: o => o.how === 'percent' }, { id: 'fit', label: 'If the shape differs', choices: [['cover', 'Crop to fill'], ['contain', 'Add a white border'], ['stretch', 'Stretch']], show: o => o.how === 'exact' }, SAVE],
+/* The size a picture will have, in dots. */
+const PER_INCH = { cm: 2.54, mm: 25.4, in: 1 };
+function newSize(i, o) {
+  const turned = o.turn === '90' || o.turn === '270', W = turned ? i.height : i.width, H = turned ? i.width : i.height, real = o.unit !== 'px', dots = v => Math.max(1, Math.round(v / PER_INCH[o.unit] * o.dpi));
+  if (o.how === 'exact') return real ? [dots(o.pw), dots(o.ph)] : [o.w, o.h];
+  let k = o.how === 'percent' ? o.p / 100 : o.how === 'mp' ? Math.sqrt(o.mp * 1e6 / (W * H)) : o.how === 'width' ? (real ? dots(o.pw) : o.w) / W : o.how === 'height' ? (real ? dots(o.ph) : o.h) / H : (real ? dots(o.pw) : o.w) / Math.max(W, H);
+  if (!o.grow) k = Math.min(1, k); return [Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k))];
+}
+const inUnits = o => ['width', 'height', 'side', 'exact'].includes(o.how);
+picTool({ id: 'resize-image', name: 'Resize images', desc: 'Change the size in pixels, cm or inches, for forms, prints and posts.', icon: 'scaling', words: 'dimensions pixels scale passport instagram cm mm inch dpi signature crop kb megapixel wallpaper print', verb: 'Resize',
+  opts: [{ id: 'how', label: 'Resize by', choices: [['width', 'Width'], ['height', 'Height'], ['side', 'Longest side'], ['percent', 'Percentage'], ['mp', 'Megapixels'], ['exact', 'Exact size']] }, { id: 'unit', label: 'Measured in', choices: [['px', 'Pixels'], ['cm', 'cm'], ['mm', 'mm'], ['in', 'Inches']], show: inUnits },
+    { id: 'w', label: 'Width or longest side in px', type: 'number', value: 1200, min: 1, max: 16000, show: o => o.unit === 'px' && ['width', 'side', 'exact'].includes(o.how) }, { id: 'h', label: 'Height in px', type: 'number', value: 800, min: 1, max: 16000, show: o => o.unit === 'px' && ['height', 'exact'].includes(o.how) },
+    { id: 'pw', label: 'Width or longest side', type: 'number', value: 3.5, min: 0.1, max: 2000, step: 'any', show: o => o.unit !== 'px' && ['width', 'side', 'exact'].includes(o.how) }, { id: 'ph', label: 'Height', type: 'number', value: 4.5, min: 0.1, max: 2000, step: 'any', show: o => o.unit !== 'px' && ['height', 'exact'].includes(o.how) },
+    { id: 'dpi', label: 'Print sharpness', value: '300', choices: [['96', 'Screen (96 dpi)'], ['150', 'Draft (150 dpi)'], ['200', 'Good (200 dpi)'], ['300', 'Photo (300 dpi)'], ['600', 'Finest (600 dpi)']], show: o => inUnits(o) && o.unit !== 'px' },
+    { id: 'p', label: 'Percent', type: 'number', value: 50, min: 1, max: 400, show: o => o.how === 'percent' }, { id: 'mp', label: 'Megapixels', type: 'number', value: 2, min: 0.01, max: 100, step: 'any', show: o => o.how === 'mp' },
+    { id: 'fit', label: 'If the shape differs', choices: [['cover', 'Crop to fill'], ['contain', 'Add a border'], ['stretch', 'Stretch']], show: o => o.how === 'exact' },
+    { id: 'keep', label: 'When cropping, keep', value: 'c', choices: [['c', 'Middle'], ['t', 'Top'], ['b', 'Bottom'], ['l', 'Left'], ['r', 'Right']], show: o => o.how === 'exact' && o.fit === 'cover' },
+    { id: 'edge', label: 'Border', choices: [['colour', 'A colour'], ['blur', 'Blurred photo'], ['clear', 'See-through']], show: o => o.how === 'exact' && o.fit === 'contain' }, { id: 'back', label: 'Border colour', type: 'color', value: '#ffffff', show: o => o.how === 'exact' && o.fit === 'contain' && o.edge === 'colour' },
+    { id: 'grow', label: 'Enlarge pictures that are smaller', type: 'check', value: true, show: o => o.how !== 'exact' },
+    { id: 'turn', label: 'Turn', choices: [['0', 'No'], ['90', 'Right'], ['180', 'Upside down'], ['270', 'Left']] }, SAVE,
+    { id: 'cap', label: 'File size', choices: [['any', 'Doesn’t matter'], ['kb', 'Keep within a limit']] }, { id: 'kb', label: 'No larger than (KB)', type: 'number', value: 100, min: 1, max: 50000, show: o => o.cap === 'kb' }, { id: 'least', label: 'At least (KB), 0 if it doesn’t matter', type: 'number', value: 0, min: 0, max: 50000, show: o => o.cap === 'kb' },
+    { id: 'q', label: 'Quality', type: 'range', min: 20, max: 100, value: 92, unit: '%', show: o => o.cap !== 'kb' && o.type !== 'png' }],
   async run(f, o) {
-    const i = await loadImage(f), t = typeOf(f, o), back = t === 'jpg' ? '#fff' : null; let c;
-    if (o.how !== 'exact') { const k = { width: o.w / i.width, height: o.h / i.height, percent: o.p / 100 }[o.how]; c = paint(i, i.width * k, i.height * k, back); }
-    else if (o.fit === 'stretch') c = paint(i, o.w, o.h, back);
+    let i = await loadImage(f); const t = typeOf(f, o), [w, h] = newSize(i, o), notes = [], size_ = o.how === 'exact';
+    if (w > 16000 || h > 16000 || w * h > 1.2e8) throw new Problem(`That would be ${w.toLocaleString()} × ${h.toLocaleString()} pixels, which is too large to make. Choose a smaller size.`);
+    if (o.cap === 'kb' && o.least >= o.kb) throw new Problem('“At least” has to be smaller than the limit.');
+    if (+o.turn) { const side = +o.turn % 180, c = el('canvas', { width: side ? i.height : i.width, height: side ? i.width : i.height }), g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(o.turn * Math.PI / 180); g.drawImage(i, -i.width / 2, -i.height / 2, i.width, i.height); i = c; }
+    if (w === i.width && h === i.height && !+o.turn && t === extOf(f.name) && (o.cap !== 'kb' || f.size <= o.kb * 1000 && f.size >= o.least * 1000) && !(inUnits(o) && o.unit !== 'px') && !await moves(f)) return [make(f.name, new Blob([f], { type: MIME[t] }), `${w} × ${h} · Already this size, so it was left as it is`)];
+    const back = t === 'jpg' ? '#fff' : null; let c;
+    if (!size_ || o.fit === 'stretch') c = paint(i, w, h, back);
     else {
-      c = el('canvas', { width: o.w, height: o.h }); const g = c.getContext('2d'), k = Math[o.fit === 'cover' ? 'max' : 'min'](o.w / i.width, o.h / i.height);
-      g.imageSmoothingQuality = 'high'; if (back || o.fit === 'contain') { g.fillStyle = '#fff'; g.fillRect(0, 0, o.w, o.h); }
-      g.drawImage(i, (o.w - i.width * k) / 2, (o.h - i.height * k) / 2, i.width * k, i.height * k);
+      c = el('canvas', { width: w, height: h }); const g = c.getContext('2d'), k = Math[o.fit === 'cover' ? 'max' : 'min'](w / i.width, h / i.height), iw = i.width * k, ih = i.height * k, border = o.fit === 'contain'; g.imageSmoothingQuality = 'high';
+      if (border && o.edge === 'blur') { const z = Math.max(w / i.width, h / i.height) * 1.12, tiny = paint(i, Math.max(8, i.width * z / 12), Math.max(8, i.height * z / 12), back); g.filter = `blur(${Math.max(4, Math.max(w, h) / 45)}px) brightness(.85)`; g.drawImage(tiny, (w - i.width * z) / 2, (h - i.height * z) / 2, i.width * z, i.height * z); g.filter = 'none'; }
+      else if (border && o.edge === 'colour') { g.fillStyle = o.back; g.fillRect(0, 0, w, h); } else if (back) { g.fillStyle = back; g.fillRect(0, 0, w, h); if (border) notes.push('JPG can’t be see-through, so the border is white'); }
+      const at = border ? 'c' : o.keep; g.drawImage(i, at === 'l' ? 0 : at === 'r' ? w - iw : (w - iw) / 2, at === 't' ? 0 : at === 'b' ? h - ih : (h - ih) / 2, iw, ih);
+      if (k > 1.6) notes.push('Enlarged a lot, so it may look soft');
     }
-    return [make(`${stem(f.name)}-${c.width}x${c.height}.${t}`, await canvasBlob(c, t, 0.92), `${c.width} × ${c.height}`)];
+    let b;
+    if (o.cap === 'kb') {
+      const top = o.kb * 1000 - 30, r = await bestUnder(c, t, top, 100, 8); b = r.b || r.last; if (!r.b) notes.push(`Couldn’t get under ${o.kb} KB at this size${t === 'png' ? '. Try JPG' : ''}`);
+      if (b.size < o.least * 1000) { if (t === 'jpg') { b = await padded(b, Math.round((o.least * 1000 + Math.min(top, o.least * 1100)) / 2)); notes.push('Blank filler added to reach your minimum'); } else notes.push('Smaller than your minimum. Save as JPG to reach it'); }
+    } else b = await encodeImage(c, t, t === 'png' ? 100 : o.q);
+    const real = inUnits(o) && o.unit !== 'px'; if (real) { b = await withDpi(b, t, +o.dpi); notes.unshift(t === 'webp' ? 'WebP can’t store a print size' : `Prints at ${+(w / o.dpi * PER_INCH[o.unit]).toFixed(2)} × ${+(h / o.dpi * PER_INCH[o.unit]).toFixed(2)} ${o.unit === 'in' ? 'inches' : o.unit}`); }
+    return [make(`${stem(f.name)}-${w}x${h}.${t}`, b, [`${w} × ${h}`, ...notes].join(' · '))];
   } });
 picTool({ id: 'join-image', name: 'Join images', desc: 'Put several pictures into one, side by side or stacked.', icon: 'layers', words: 'combine merge collage stitch screenshot', each: false, multi: true, order: true, min: 2, verb: 'Join',
   opts: [{ id: 'way', label: 'Arrange', choices: [['down', 'One under another'], ['across', 'Side by side'], ['grid', 'Grid']] }, { id: 'gap', label: 'Space between', type: 'range', min: 0, max: 100, value: 0, unit: ' px' }, { id: 'back', label: 'Background', type: 'color', value: '#ffffff' }, { id: 'type', label: 'Save as', choices: [['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP']] }],

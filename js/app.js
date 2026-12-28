@@ -5,7 +5,7 @@
   const DESKTOP = window.DOCSHIFT; // set by the Windows app
   let handoff = null;    // files chosen before a tool was opened
   let leave = null;      // clean-up for the page being left
-  const QUICK = ['pdf-to-word', 'word-to-pdf', 'slides-to-pdf', 'reduce-image', 'merge-pdf', 'sign-pdf', 'excel-to-pdf', 'read-scan', 'convert-image', 'compress-pdf', 'protect-pdf', 'qr-code'];
+  const QUICK = ['pdf-to-word', 'word-to-pdf', 'slides-to-pdf', 'reduce-image', 'reduce-video', 'merge-pdf', 'sign-pdf', 'excel-to-pdf', 'read-scan', 'convert-image', 'compress-pdf', 'protect-pdf'];
   /* The converter on the home page. to: [tool, name, format, what it is, preset option]. also: [tool, name]. */
   const FROM = [
     { name: 'PDF', kind: 'PDF', note: 'Fixed pages, looks the same everywhere', ext: ['pdf'],
@@ -19,6 +19,7 @@
     { name: 'Spreadsheet', kind: 'XLS', note: 'Excel, CSV or OpenDocument', ext: SHEETS,
       to: [['excel-to-pdf', 'PDF', 'PDF', 'With its colours and borders'], ['spreadsheet', 'Excel', 'XLS', 'An .xlsx workbook', 'xlsx'], ['spreadsheet', 'CSV', 'CSV', 'Opens in any table app', 'csv'], ['spreadsheet', 'JSON', 'JSON', 'Data for code', 'json'], ['spreadsheet', 'OpenDocument', 'ODS', 'For LibreOffice', 'ods']],
       also: [['table-editor', 'Edited']] },
+    { name: 'Video', kind: 'MP4', note: 'MP4, MOV, WebM and MKV', ext: FILMS, to: [['reduce-video', 'Smaller MP4', 'MP4', 'Plays on any phone or computer']] },
     { name: 'Text or Markdown', kind: 'MD', note: '.txt and .md files', ext: ['md', 'txt'],
       to: [['convert-document', 'PDF', 'PDF', 'Ready to send or print', 'pdf'], ['convert-document', 'Word', 'DOC', 'A document you can edit', 'docx'], ['convert-document', 'Web page', 'HTML', 'Opens in any browser', 'html']] },
     { name: 'Web page', kind: 'HTML', note: 'Saved .html files', ext: ['html'],
@@ -167,7 +168,7 @@
     return root;
   }
   const getApp = () => el('section', { class: 'get-app' }, el('img', { src: 'icon.svg', alt: '', width: 60, height: 60 }),
-    el('div', { class: 'grow' }, el('h2', {}, 'Docshift for Windows'), el('p', {}, `The same ${TOOLS.length} tools in an app of their own. Works offline.`)),
+    el('div', { class: 'grow' }, el('h2', {}, 'Toolfold for Windows'), el('p', {}, `The same ${TOOLS.length} tools in an app of their own. Works offline.`)),
     el('a', { class: 'get solid', href: $('#get-app').href }, icon('download'), 'Download the app'));
   async function home() {
     const list = (await saved.all()).slice(0, 4);
@@ -192,14 +193,14 @@
     },
     how: () => el('div', { class: 'read' }, head('How it works'),
       el('p', {}, 'Each tool is a small program that runs on your own device. Your file is read from your disk, changed in memory, and saved back to your disk. There is no server behind it, so contracts, IDs and private photos stay with you.'),
-      el('h2', {}, 'What does the work'), el('p', {}, 'PDFs are read with PDF.js and edited with pdf-lib. Scans are read by Tesseract. Images are drawn on the browser’s own canvas, and libheif opens iPhone photos. Word files use mammoth and docx, spreadsheets use SheetJS, and locking files uses your browser’s built-in AES-256 encryption. All of it sits in the app’s folder, so it works offline.'),
+      el('h2', {}, 'What does the work'), el('p', {}, 'PDFs are read with PDF.js and edited with pdf-lib. Scans are read by Tesseract. Images are drawn on the browser’s own canvas, libheif opens iPhone photos, and Mediabunny reads and writes videos. Word files use mammoth and docx, spreadsheets use SheetJS, and locking files uses your browser’s built-in AES-256 encryption. All of it sits in the app’s folder, so it works offline.'),
       el('h2', {}, 'What is kept'), el('p', {}, 'Files you make, favourites, unfinished text and your last choices are stored on this device only. Passwords, and files from the Security, Protect PDF and Unlock PDF tools, are never stored. You can turn saving off or delete everything in ', el('a', { href: '#/settings' }, 'Settings'), '.'),
       el('h2', {}, 'What is counted'), el('p', {}, 'Nothing. There are no visitor counts, cookies or accounts. The tools are also blocked from connecting to the internet, so a mistake in one couldn’t send your file anywhere.' + (DESKTOP ? ' The app goes online only when you press Check for updates, and then it only asks GitHub for the newest version.' : ''))),
     settings() {
       const keep = el('input', { type: 'checkbox', id: 'keep', checked: store.get('keep', true), onchange: () => store.set('keep', keep.checked) });
       const theme = el('select', { id: 'theme', onchange: () => setTheme(theme.value) }, [['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => el('option', { value: v }, t)));
       theme.value = themeChoice();
-      return el('div', {}, head('Settings', DESKTOP ? `Docshift for Windows, version ${DESKTOP.version}` : ''), el('div', { class: 'panel settings' },
+      return el('div', {}, head('Settings', DESKTOP ? `Toolfold for Windows, version ${DESKTOP.version}` : ''), el('div', { class: 'panel settings' },
         el('label', {}, el('span', {}, el('b', {}, 'Keep finished files'), el('small', {}, 'Stores what you make on this device. Files from the Security tools, Protect PDF and Unlock PDF are never kept.')), keep),
         el('label', {}, el('span', {}, el('b', {}, 'Theme')), theme),
         el('div', {}, el('span', {}, el('b', {}, 'Delete everything saved'), el('small', {}, 'Files, favourites, drafts and choices.')), button('Delete', async () => {
@@ -288,18 +289,18 @@
   window.showResults = (box, results, failed = []) => {
     box.replaceChildren(...[
       failed.length && el('ul', { class: 'errors' }, failed.map(f => el('li', {}, f))),
-      results.length > 0 && el('div', { class: 'panel-head' }, el('h2', {}, 'Ready'), results.length > 1 ? button('Download all', async () => download('docshift-files.zip', await zipOf(results)), {}, 'archive') : null),
+      results.length > 0 && el('div', { class: 'panel-head' }, el('h2', {}, 'Ready'), results.length > 1 ? button('Download all', async () => download('toolfold-files.zip', await zipOf(results)), {}, 'archive') : null),
       results.length > 0 && el('ul', { class: 'rows' }, results.map(r => {
         return el('li', {}, badge(r.name, r.blob), el('div', { class: 'grow' }, el('b', { title: r.name }, r.name), el('small', {}, size(r.blob.size) + (r.note ? ` · ${r.note}` : ''))),
           canView(r.name) && button('View', () => view(r), {}, 'eye'),
-          r.before && r.before.size !== r.blob.size && button('Compare', () => compare(r), {}, 'search'),
+          r.before && extOf(r.name) !== 'mp4' && r.before.size !== r.blob.size && button('Compare', () => compare(r), {}, 'search'),
           iconButton(`Use ${r.name} in another tool`, 'arrow-right', () => suggest([new File([r.blob], r.name, { type: r.blob.type })])),
           button('Download', () => download(r.name, r.blob), { class: 'solid' }, 'download'));
       }))].filter(Boolean));
   };
 
   /* A look inside a finished file, without downloading it. */
-  const canView = name => ['pdf', 'jpg', 'png', 'webp', 'gif', 'svg', 'ico', 'txt', 'md', 'json', 'yaml', 'html', 'csv', 'xlsx', 'ods', 'docx'].includes(extOf(name));
+  const canView = name => ['pdf', 'jpg', 'png', 'webp', 'gif', 'svg', 'ico', 'mp4', 'txt', 'md', 'json', 'yaml', 'html', 'csv', 'xlsx', 'ods', 'docx'].includes(extOf(name));
   async function view(r) {
     const e = extOf(r.name), box = el('div', { class: 'viewer', tabIndex: 0 }, el('p', { class: 'status' }, 'Opening…')); let on = true;
     const d = el('dialog', { class: 'big', onclose: () => { on = false; d.remove(); }, onclick: x => { if (x.target === d) d.close(); }, aria: { label: r.name } },
@@ -315,6 +316,7 @@
       else if (e === 'docx') { await need('preview'); const holder = el('div', { class: 'word' }); await docx_preview().renderAsync(r.blob, holder, holder, { inWrapper: false, ignoreHeight: true, ignoreWidth: true, breakPages: false }); box.replaceChildren(holder); }
       else if (e === 'html') { await need('purify'); const h = el('div', { class: 'prose' }); h.innerHTML = clean(await r.blob.text()); box.replaceChildren(h); }
       else if (['txt', 'md', 'json', 'yaml'].includes(e)) { const t = await readText(f); box.replaceChildren(el('pre', {}, t.length > 300000 ? t.slice(0, 300000) + '\n…' : t || 'This file is empty.')); }
+      else if (e === 'mp4') box.replaceChildren(el('video', { controls: true, autoplay: true, src: URL.createObjectURL(r.blob) }));
       else box.replaceChildren(el('img', { alt: r.name, src: URL.createObjectURL(r.blob) }));
     } catch (x) { box.replaceChildren(el('ul', { class: 'errors' }, el('li', {}, explain(x)))); }
   }
@@ -453,7 +455,7 @@
     if (me !== turn) return;
     if (typeof page === 'function') page = page();
     page.classList.add('pg');
-    document.title = t ? `${t.name} – Docshift` : 'Docshift';
+    document.title = t ? `${t.name} – Toolfold` : 'Toolfold';
     main.replaceChildren(page);
     scrollTo(0, 0);
     menu();

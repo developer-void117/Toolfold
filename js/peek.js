@@ -99,8 +99,17 @@
     },
     'reduce-image': weighed('reduce-image'), 'convert-image': weighed('convert-image'), 'watermark-image': drawn('watermark-image'),
     async 'resize-image'([f], o) {
-      const i = await loadImage(f), k = { width: o.w / i.width, height: o.h / i.height, percent: o.p / 100 }[o.how], [w, h] = o.how === 'exact' ? [o.w, o.h] : [i.width * k, i.height * k]; if (!(w * h > 0) || w * h > 2.5e7) return null;
+      const i = await loadImage(f), [w, h] = newSize(i, o); if (!(w * h > 0) || w * h > 2.5e7) return null;
       const [r] = await byId('resize-image').run(f, o); return titled('Preview', `${i.width} × ${i.height} becomes ${r.note}`, sizes(f, r), picture(await loadImage(r.blob)));
+    },
+    async 'reduce-video'([f], o, api) {
+      const m = api.memory; if (m.film !== f) { m.film = f; m.facts = await filmFacts(f); m.node = null; } const v = m.facts, p = filmPlan(v, f, o);
+      if (!m.node) {
+        m.screen = el('video', { controls: true, preload: 'metadata', playsInline: true, src: URL.createObjectURL(f), onerror: () => m.screen.remove() }); m.text = el('div', {});
+        const at = () => { const t = m.screen.currentTime; return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; };
+        m.node = titled('Preview', `${v.w} × ${v.h}, ${clock(v.length)}, ${Math.round(v.fps)} frames a second`, el('div', { class: 'film' }, m.screen), el('div', { class: 'quick' }, button('Start here', () => api.set({ start: at() })), button('End here', () => api.set({ end: at() })), button('Whole video', () => api.set({ start: '', end: '' }))), m.text);
+      }
+      m.text.replaceChildren(el('div', { class: 'weigh' }, el('div', {}, el('span', {}, 'Before'), el('b', {}, size(f.size))), icon('arrow-right'), el('div', {}, el('span', {}, 'About'), el('b', {}, size(p.guess))), el('strong', { class: p.guess < f.size ? 'good' : null }, `${p.w} × ${p.h}, ${clock(p.end - p.start)}`))); return m.node;
     },
     async 'join-image'(files, o, api) {
       if (files.length < 2 || files.length > 40) return null; const list = []; const real = await Promise.all(files.map(f => little(f, 500, api.memory))), k = Math.min(...real.map(r => r.k));
@@ -130,9 +139,13 @@
   })) byId(id).about ||= text;
 
   /* Common settings, one press away. */
-  const size_ = (w, h) => ({ how: 'exact', w, h, fit: 'cover' });
-  byId('resize-image').presets = [['Instagram post', size_(1080, 1350)], ['Story or reel', size_(1080, 1920)], ['YouTube cover', size_(1280, 720)], ['Full HD', size_(1920, 1080)], ['Passport 35 × 45', size_(827, 1063)], ['Half size', { how: 'percent', p: 50 }]];
-  byId('reduce-image').presets = [['For email', { level: 'mid', side: '1920', type: 'same' }], ['For a website', { level: 'mid', side: '1920', type: 'webp' }], ['Under 1 MB', { level: 'limit', kb: 1000 }], ['Under 200 KB', { level: 'limit', kb: 200 }], ['Under 50 KB', { level: 'limit', kb: 50 }]];
+  const plain = { cap: 'any', least: 0, turn: '0', fit: 'cover', keep: 'c', grow: true }, px = (w, h, more) => ({ ...plain, how: 'exact', unit: 'px', w, h, ...more }), real = (unit, pw, ph, more) => ({ ...plain, how: 'exact', unit, pw, ph, dpi: '300', ...more }), form = (kb, least) => ({ type: 'jpg', cap: 'kb', kb, least });
+  byId('resize-image').presets = [['Half size', { ...plain, how: 'percent', p: 50 }], ['For a website', { ...plain, how: 'side', unit: 'px', w: 1600, grow: false }], ['For email', { ...plain, how: 'side', unit: 'px', w: 1280, grow: false, type: 'jpg' }],
+    'Photos and signatures for forms', ['Passport 35 × 45 mm', real('mm', 35, 45, { keep: 't', type: 'jpg' })], ['Visa 2 × 2 in', real('in', 2, 2, { keep: 't', type: 'jpg' })], ['Form photo 20–50 KB', px(200, 230, { keep: 't', ...form(50, 20) })], ['Signature 10–20 KB', px(140, 60, { fit: 'contain', edge: 'colour', back: '#ffffff', ...form(20, 10) })],
+    'Social media', ['Instagram post', px(1080, 1350)], ['Square post', px(1080, 1080)], ['Story or reel', px(1080, 1920, { fit: 'contain', edge: 'blur' })], ['YouTube cover', px(1280, 720)], ['Profile picture', px(800, 800)], ['Facebook cover', px(1640, 624)], ['LinkedIn cover', px(1584, 396)], ['X header', px(1500, 500)],
+    'Printing', ['4 × 6 in', real('in', 6, 4)], ['5 × 7 in', real('in', 7, 5)], ['A4', real('mm', 210, 297)], 'Screens', ['Full HD', px(1920, 1080)], ['4K', px(3840, 2160)], ['Phone wallpaper', px(1080, 2400)]];
+  byId('reduce-image').presets = [['For email', { level: 'mid', side: '1920', type: 'same' }], ['For WhatsApp', { level: 'mid', side: '1280', type: 'jpg' }], ['For a website', { level: 'mid', side: '1920', type: 'webp' }], ...[[5000, '5 MB'], [2000, '2 MB'], [1000, '1 MB'], [500, '500 KB'], [200, '200 KB'], [100, '100 KB'], [50, '50 KB']].map(([kb, t]) => ['Under ' + t, { level: 'limit', kb, least: 0 }]), ['20 to 50 KB', { level: 'limit', kb: 50, least: 20, type: 'jpg' }], ['Tiniest', { level: 'low', side: '1280', type: 'best' }]];
+  byId('reduce-video').presets = [['For email', { level: 'limit', mb: 20, side: '720' }], ['For WhatsApp', { level: 'limit', mb: 16, side: '720' }], ['For Discord', { level: 'limit', mb: 10, side: '720' }], ['Under 50 MB', { level: 'limit', mb: 50, side: '0' }], ['Half the size', { level: 'part', part: 50 }], ['Full HD', { level: 'mid', side: '1080' }]];
   byId('watermark-pdf').presets = [['Draft', { text: 'DRAFT', where: 'slant', colour: '#d23b2f', fade: 20 }], ['Confidential', { text: 'CONFIDENTIAL', where: 'slant', colour: '#d23b2f', fade: 18 }], ['Copy', { text: 'COPY', where: 'slant', colour: '#5a6478', fade: 20 }], ['Paid', { text: 'PAID', where: 'slant', colour: '#0a8a55', fade: 30 }]];
   byId('watermark-image').presets = [['Corner name', { where: 'br', scale: 4, fade: 75 }], ['Proof all over', { text: 'PROOF', where: 'tile', scale: 5, fade: 30 }], ['Large centre', { where: 'c', scale: 10, fade: 40 }]];
 }
