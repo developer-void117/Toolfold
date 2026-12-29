@@ -9,7 +9,7 @@
   /* The converter on the home page. to: [tool, name, format, what it is, preset option]. also: [tool, name]. */
   const FROM = [
     { name: 'PDF', kind: 'PDF', note: 'Fixed pages, looks the same everywhere', ext: ['pdf'],
-      to: [['pdf-to-word', 'Word', 'DOC', 'A document you can edit'], ['pdf-to-image', 'JPG pictures', 'JPG', 'One picture per page', 'jpg'], ['pdf-to-image', 'PNG pictures', 'PNG', 'Sharpest, larger files', 'png'], ['pdf-to-excel', 'Excel', 'XLS', 'The tables, in a spreadsheet'], ['pdf-to-text', 'Plain text', 'TXT', 'Just the words']],
+      to: [['pdf-to-word', 'Word', 'DOC', 'A document you can edit'], ['pdf-to-image', 'JPG pictures', 'JPG', 'One picture per page', 'jpg'], ['pdf-to-image', 'PNG pictures', 'PNG', 'Sharpest, larger files', 'png'], ['pdf-to-excel', 'Excel', 'XLS', 'Only the tables, if it has any'], ['pdf-to-text', 'Plain text', 'TXT', 'Just the words']],
       also: [['compress-pdf', 'Smaller'], ['sign-pdf', 'Signed'], ['merge-pdf', 'Merged'], ['split-pdf', 'Split'], ['protect-pdf', 'Locked'], ['redact-pdf', 'Blacked out']] },
     { name: 'Word', kind: 'DOC', note: 'A .docx document', ext: ['docx'],
       to: [['word-to-pdf', 'PDF', 'PDF', 'Ready to send or print'], ['convert-document', 'Markdown', 'MD', 'Plain text with formatting marks', 'md'], ['convert-document', 'Web page', 'HTML', 'Opens in any browser', 'html'], ['convert-document', 'Plain text', 'TXT', 'Just the words', 'txt']] },
@@ -489,7 +489,7 @@
     const back = store.get('resume', null); store.set('resume', null);
     if (back && back.from !== DESKTOP.version && Date.now() - back.when < 600000) { if (back.at && !location.hash) location.hash = back.at; setTimeout(() => toast(`Toolfold is now version ${DESKTOP.version}.`, 5000), 900); }
     if (store.get('autocheck', false)) setTimeout(() => state === 'idle' && check(true), 4000);
-  } else if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) $('#get-app').hidden = true;
+  } else if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) $('#get-app').hidden = true;
 
   /* ---------- start ---------- */
   function setTheme(v) {

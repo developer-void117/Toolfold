@@ -363,3 +363,10 @@ pre{margin:0;font:15px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;
 @media(max-width:860px){.calc,.pair-drop{grid-template-columns:minmax(0,1fr)}.item{grid-template-columns:1fr 1fr 44px}.item.heads{display:none}.item input:first-child{grid-column:1/-1}.item b{grid-column:1/3;text-align:left}.zones .tag{display:none}}
 .jump{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.jump button{border-radius:99px}.group{scroll-margin-top:84px;outline:none}
 .answer+.line-row{margin-top:16px}
+
+/* before and after: labels and a handle on the line */
+.compare .side{position:absolute;top:12px;padding:3px 11px;border-radius:99px;background:#0b1020c4;color:#fff;font-size:13px;font-weight:600;pointer-events:none;transition:opacity .15s}.compare .was{left:12px}.compare .is{right:12px}.compare.no-was .was,.compare.no-is .is{opacity:0}
+.compare .grip{position:absolute;z-index:1;top:50%;left:var(--cut);width:40px;height:40px;translate:-50% -50%;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #0004,0 3px 12px #0007;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232350dc' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 7-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E") center/24px no-repeat}
+.compare input[type=range]{height:100%}
+/* phones can't run the Windows app */
+@media(max-width:700px){#get-app,.get-app{display:none}}

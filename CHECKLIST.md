@@ -2,8 +2,14 @@
 
 What was found by running real public files through Toolfold, and where each one stands. `[x]` is fixed and checked again, `[ ]` is still open.
 
-Last full check: version 1.6.0, 29 December 2026.
+Last full check: version 1.6.1, 29 December 2026.
 
+## Small fixes (1.6.1)
+
+- [x] The Windows download showed on small screens, and on iPads
+- [x] The before and after line only moved when dragged by the top edge of the picture
+- [x] The before and after line in picture previews had no labels or handle
+- [x] The home page didn’t say that PDF to Excel only takes the tables
 ## New tools and smaller photos (1.6.0)
 
 - [x] JPGs that were already compressed came out up to 30% bigger than with the best free compressors; now within 5%

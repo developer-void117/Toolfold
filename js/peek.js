@@ -16,8 +16,8 @@
 
   window.beforeAfter = async (before, after) => {
     const old = await loadImage(before), now = await loadImage(after), w = Math.min(1800, now.naturalWidth || now.width), h = Math.round(w * now.height / now.width);
-    const box = el('div', { class: 'compare' }, paint(now, w, h), paint(old, w, h));
-    box.append(el('input', { type: 'range', min: 0, max: 100, value: 50, aria: { label: 'Show more of the original or the new picture' }, oninput: e => box.style.setProperty('--cut', e.target.value + '%') }));
+    const box = el('div', { class: 'compare' }, paint(now, w, h), paint(old, w, h), el('span', { class: 'side was' }, 'Before'), el('span', { class: 'side is' }, 'After'), el('span', { class: 'grip' }));
+    box.append(el('input', { type: 'range', min: 0, max: 100, value: 50, aria: { label: 'Show more of the original or the new picture' }, oninput: e => { const v = +e.target.value; box.style.setProperty('--cut', v + '%'); box.classList.toggle('no-was', v < 25); box.classList.toggle('no-is', v > 75); } }));
     return box;
   };
   window.plainTable = (rows, most = 200) => el('div', { class: 'scroll' }, el('table', { class: 'plain' }, el('thead', {}, el('tr', {}, (rows[0] || []).map(c => el('th', {}, String(c))))), el('tbody', {}, rows.slice(1, most + 1).map(r => el('tr', {}, r.map(c => el('td', {}, String(c))))))), rows.length > most + 1 && el('p', { class: 'status' }, `Showing the first ${most} of ${(rows.length - 1).toLocaleString()} rows.`));
