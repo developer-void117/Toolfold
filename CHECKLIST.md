@@ -2,7 +2,20 @@
 
 What was found by running real public files through Toolfold, and where each one stands. `[x]` is fixed and checked again, `[ ]` is still open.
 
-Last full check: version 1.5.0, 29 December 2026.
+Last full check: version 1.6.0, 29 December 2026.
+
+## New tools and smaller photos (1.6.0)
+
+- [x] JPGs that were already compressed came out up to 30% bigger than with the best free compressors; now within 5%
+- [x] PNGs came out about 6% bigger than with the best free compressors; now about equal
+- [x] Emoji were split into two broken codes by the HTML entities tool
+- [x] Flattening JSON left lists unopened, so it couldn't be turned back
+- [x] GIFs failed to save
+- [x] White text on a white caption strip
+- [ ] Remove background goes by colour, so it can't pick a person out of a busy scene
+- [x] M4A isn't available in Firefox; sounds are saved as OGG there instead
+- [ ] The recorder works with a simulated screen, camera and microphone; real ones are untested
+- [ ] Sound and video tools and GIF to pictures don't run in the WebKit test build; real Safari is untested
 
 ## Recent files panel (1.5.0)
 

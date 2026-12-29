@@ -64,7 +64,7 @@ async function reduceVideo(f, o, step) {
   return [{ before: f, ...make(`${stem(f.name)}-small.mp4`, best, notes.join(' · ')) }];
 }
 
-tool({ id: 'reduce-video', cat: 'images', name: 'Reduce video size', desc: 'Make videos smaller to send, upload or keep.', icon: 'minimize-2', words: 'compress mp4 mov mb smaller whatsapp discord email trim cut mute film movie', accept: FILMS, each: true, verb: 'Reduce', run: reduceVideo,
+tool({ id: 'reduce-video', cat: 'media', name: 'Reduce video size', desc: 'Make videos smaller to send, upload or keep.', icon: 'minimize-2', words: 'compress mp4 mov mb smaller whatsapp discord email trim cut mute film movie', accept: FILMS, each: true, verb: 'Reduce', run: reduceVideo,
   about: 'Your device does the work, so long videos take a while. Keep this page open until it finishes. You get an MP4.',
   opts: [{ id: 'level', label: 'How much', value: 'mid', choices: [['high', 'Light (looks the same)'], ['mid', 'Balanced (best for most)'], ['low', 'Strong (smallest file)'], ['part', 'By percentage'], ['limit', 'To a size in MB']] },
     { id: 'mb', label: 'No larger than (MB)', type: 'number', value: 25, min: 0.2, max: 2000, step: 'any', show: o => o.level === 'limit' }, { id: 'part', label: 'Shrink the file to', type: 'range', min: 5, max: 90, step: 5, value: 50, unit: '% of its size', show: o => o.level === 'part' },

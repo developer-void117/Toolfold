@@ -5,7 +5,7 @@
   const DESKTOP = window.DOCSHIFT; // set by the Windows app
   let handoff = null;    // files chosen before a tool was opened
   let leave = null;      // clean-up for the page being left
-  const QUICK = ['pdf-to-word', 'word-to-pdf', 'slides-to-pdf', 'reduce-image', 'reduce-video', 'merge-pdf', 'sign-pdf', 'excel-to-pdf', 'read-scan', 'convert-image', 'compress-pdf', 'protect-pdf'];
+  const QUICK = ['pdf-to-word', 'word-to-pdf', 'slides-to-pdf', 'reduce-image', 'reduce-video', 'merge-pdf', 'sign-pdf', 'excel-to-pdf', 'read-scan', 'convert-image', 'compress-pdf', 'resize-image', 'remove-background', 'edit-audio', 'invoice'];
   /* The converter on the home page. to: [tool, name, format, what it is, preset option]. also: [tool, name]. */
   const FROM = [
     { name: 'PDF', kind: 'PDF', note: 'Fixed pages, looks the same everywhere', ext: ['pdf'],
@@ -166,8 +166,8 @@
 
   const pages = {
     '': home,
-    all: () => el('div', {}, head('All tools', `${TOOLS.length} tools. Press Ctrl K anywhere to search.`),
-      Object.entries(CATS).map(([id, [name]]) => el('section', { class: 'group' }, el('h2', {}, el('a', { href: `#/c/${id}` }, name)), el('ul', { class: 'cards small' }, TOOLS.filter(t => t.cat === id).map(card))))),
+    all: () => el('div', {}, head('All tools', `${TOOLS.length} tools. Press Ctrl K anywhere to search.`), el('nav', { class: 'jump', aria: { label: 'Kinds of tools' } }, Object.entries(CATS).map(([id, [name, pic]]) => button(name, () => { const h = $(`#g-${id}`); h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); }, {}, pic))),
+      Object.entries(CATS).map(([id, [name]]) => el('section', { class: 'group', id: `g-${id}`, tabIndex: -1 }, el('h2', {}, el('a', { href: `#/c/${id}` }, name)), el('ul', { class: 'cards small' }, TOOLS.filter(t => t.cat === id).map(card))))),
     favourites: () => el('div', {}, head('Favourites'), favourites().length ? cards(favourites().map(byId).filter(Boolean))
       : el('div', { class: 'empty wide' }, icon('star'), el('p', {}, 'Press the star on any tool to keep it here.'))),
     how: () => el('div', { class: 'read' }, head('How it works'),
@@ -331,7 +331,7 @@
   };
 
   /* A look inside a finished file, without downloading it. */
-  const canView = name => ['pdf', 'jpg', 'png', 'webp', 'gif', 'svg', 'ico', 'mp4', 'txt', 'md', 'json', 'yaml', 'html', 'csv', 'xlsx', 'ods', 'docx'].includes(extOf(name));
+  const canView = name => ['pdf', 'jpg', 'png', 'webp', 'gif', 'svg', 'ico', 'mp4', 'webm', 'm4a', 'wav', 'ogg', 'sql', 'txt', 'md', 'json', 'yaml', 'html', 'csv', 'xlsx', 'ods', 'docx'].includes(extOf(name));
   async function view(r) {
     const e = extOf(r.name), box = el('div', { class: 'viewer', tabIndex: 0 }, el('p', { class: 'status' }, 'Opening…')); let on = true;
     const d = el('dialog', { class: 'big', onclose: () => { on = false; d.remove(); }, onclick: x => { if (x.target === d) d.close(); }, aria: { label: r.name } },
@@ -346,8 +346,9 @@
       } else if (['csv', 'xlsx', 'ods'].includes(e)) { const b = await readBook(f); box.replaceChildren(...b.SheetNames.slice(0, 10).flatMap(s => [b.SheetNames.length > 1 && el('h2', {}, s), plainTable(rowsOf(b.Sheets[s]))].filter(Boolean))); }
       else if (e === 'docx') { await need('preview'); const holder = el('div', { class: 'word' }); await docx_preview().renderAsync(r.blob, holder, holder, { inWrapper: false, ignoreHeight: true, ignoreWidth: true, breakPages: false }); box.replaceChildren(holder); }
       else if (e === 'html') { await need('purify'); const h = el('div', { class: 'prose' }); h.innerHTML = clean(await r.blob.text()); box.replaceChildren(h); }
-      else if (['txt', 'md', 'json', 'yaml'].includes(e)) { const t = await readText(f); box.replaceChildren(el('pre', {}, t.length > 300000 ? t.slice(0, 300000) + '\n…' : t || 'This file is empty.')); }
-      else if (e === 'mp4') box.replaceChildren(el('video', { controls: true, autoplay: true, src: URL.createObjectURL(r.blob) }));
+      else if (['txt', 'md', 'json', 'yaml', 'sql'].includes(e)) { const t = await readText(f); box.replaceChildren(el('pre', {}, t.length > 300000 ? t.slice(0, 300000) + '\n…' : t || 'This file is empty.')); }
+      else if (['m4a', 'wav', 'ogg'].includes(e)) box.replaceChildren(el('audio', { controls: true, autoplay: true, src: URL.createObjectURL(r.blob) }));
+      else if (e === 'mp4' || e === 'webm') box.replaceChildren(el('video', { controls: true, autoplay: true, src: URL.createObjectURL(r.blob) }));
       else box.replaceChildren(el('img', { alt: r.name, src: URL.createObjectURL(r.blob) }));
     } catch (x) { box.replaceChildren(el('ul', { class: 'errors' }, el('li', {}, explain(x)))); }
   }

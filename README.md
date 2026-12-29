@@ -1,6 +1,6 @@
 # Toolfold
 
-66 tools for PDFs, documents, photos, videos, data, text and files. Everything runs in the browser and nothing is uploaded.
+115 tools for PDFs, documents, photos, sound, video, data, text, code and everyday sums. Everything runs in the browser and nothing is uploaded.
 
 **[Open the website](https://developer-void117.github.io/Toolfold/)** or **[download the Windows app](https://github.com/developer-void117/Toolfold/releases/latest/download/Toolfold.exe)**
 
@@ -20,7 +20,7 @@ Until version 1.2.0 this was called Docshift. Some names inside the code still s
 - `js/app.js`: menu, home page, search and the shared tool layouts.
 - `js/art.js`: the drawings for tools and files. Give a new tool a scene there.
 - `js/paper.js`: draws PDF pages with its own fonts. `word.js`, `slides.js` and `sheets.js` use it to turn Office files into PDFs.
-- `js/pdf.js`, `docs.js`, `images.js`, `video.js`, `scan.js`, `text.js`: the tools.
+- `js/pdf.js`, `pages.js`, `docs.js`, `images.js`, `pictures.js`, `video.js`, `sound.js`, `scan.js`, `everyday.js`, `text.js`, `calc.js`, `craft.js`: the tools.
 - `vendor/`: the open-source libraries, with their licences.
 
 ## Add a tool
@@ -49,3 +49,7 @@ Finished files (the last 60, up to 400 MB), favourites, unfinished text and choi
 ## Windows app
 
 `desktop/build.cmd` puts this whole site inside one file, `desktop/build/Toolfold.exe` (needs the Visual Studio C++ tools and CMake). Raise the version in `desktop/CMakeLists.txt` for each release and attach `Toolfold.exe` to a GitHub release; the app's Check for updates button looks there. Rebuild after changing the site.
+
+## Thanks
+
+Several tools added in 1.6.0 were inspired by [ToolBox by Vishal Arora](https://github.com/jellykitsite/jellykitsite.github.io) (MIT licence). They were written from scratch for Toolfold. Tighter JPG and PNG files come from MozJPEG and OxiPNG, as packaged by jSquash.

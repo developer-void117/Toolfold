@@ -36,7 +36,7 @@ const stem = name => name.replace(/\.[^.]+$/, '') || 'file';
 const size = n => n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`;
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 const MIME = {
-  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska',
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', mp4: 'video/mp4', webm: 'video/webm', sql: 'text/plain', tsv: 'text/tab-separated-values', mov: 'video/quicktime', mkv: 'video/x-matroska',
   txt: 'text/plain', md: 'text/markdown', html: 'text/html', csv: 'text/csv', json: 'application/json', zip: 'application/zip',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ods: 'application/vnd.oasis.opendocument.spreadsheet',
@@ -121,7 +121,7 @@ const LIBS = {
   pdflib: ['pdf-lib.min.js'], pdfjs: ['pdf.min.js', 'pdf.worker.min.js'], docx: ['docx.js'], mammoth: ['mammoth.browser.min.js'],
   preview: ['jszip.min.js', 'docx-preview.min.js'], pdfmake: ['pdfmake.min.js', 'vfs_fonts.js', 'html-to-pdfmake.js'], zip: ['jszip.min.js'],
   marked: ['marked.umd.js'], turndown: ['turndown.js', 'turndown-plugin-gfm.js'], purify: ['purify.min.js'], xlsx: ['xlsx.full.min.js'],
-  upng: ['pako.min.js', 'UPNG.js'], diff: ['diff.min.js'], yaml: ['js-yaml.min.js'], qr: ['qrcode.js'], ocr: ['ocr.js'], heif: ['libheif.js'], words: ['words.js'], video: ['mediabunny.js'], office: ['office-fonts.js'],
+  upng: ['pako.min.js', 'UPNG.js'], squeeze: ['squeeze.js'], diff: ['diff.min.js'], yaml: ['js-yaml.min.js'], qr: ['qrcode.js'], ocr: ['ocr.js'], heif: ['libheif.js'], words: ['words.js'], video: ['mediabunny.js'], office: ['office-fonts.js'],
 };
 const loaded = {};
 const script = file => loaded[file] ||= new Promise((ok, bad) => {
@@ -170,7 +170,7 @@ const saved = {
 
 /* ---------- tools ---------- */
 const CATS = {
-  pdf: ['PDF', 'file-text'], docs: ['Documents', 'file-type'], images: ['Photos & video', 'image'], data: ['Data', 'table'],
+  pdf: ['PDF', 'file-text'], docs: ['Documents', 'file-type'], images: ['Photos', 'image'], media: ['Sound & video', 'music'], data: ['Data', 'table'],
   text: ['Text', 'type'], dev: ['Developer', 'braces'], security: ['Security', 'shield-check'], utils: ['Utilities', 'ruler'],
 };
 /* A tool is one of:

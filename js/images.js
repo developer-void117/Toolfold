@@ -46,9 +46,29 @@ async function isReally(f, type) { const b = await bytes(f.slice(0, 12)), s = St
 const typeOf = (f, o) => o.type === 'same' ? saveAs(f) : o.type;
 const STILL = 'Only the first frame of the animation was kept';
 
+/* Stronger JPG and PNG compression than browsers have, in the background so the page stays usable. */
+const squeezer = { worker: null, jobs: new Map(), next: 0, timer: 0 };
+async function squeeze(job, move) {
+  await need('squeeze'); const s = squeezer; clearTimeout(s.timer);
+  if (!s.worker) {
+    const url = URL.createObjectURL(new Blob([SQUEEZE], { type: 'text/javascript' })), end = () => { s.worker?.terminate(); s.worker = null; for (const j of s.jobs.values()) j.bad(new Error('Compressor stopped')); s.jobs.clear(); };
+    s.worker = new Worker(url); s.end = end; s.worker.onerror = e => { e.preventDefault(); end(); };
+    s.worker.onmessage = ({ data }) => { const j = s.jobs.get(data.id); s.jobs.delete(data.id); URL.revokeObjectURL(url); if (!s.jobs.size) s.timer = setTimeout(end, 15000); data.error ? j?.bad(new Error(data.error)) : j?.ok(data.out); };
+  }
+  return new Promise((ok, bad) => { const id = ++s.next; s.jobs.set(id, { ok, bad }); s.worker.postMessage({ ...job, id }, move); });
+}
+const MOZ = { baseline: false, arithmetic: false, progressive: true, optimize_coding: true, smoothing: 0, color_space: 3, quant_table: 3, trellis_multipass: false, trellis_opt_zero: false, trellis_opt_table: false, trellis_loops: 1, auto_subsample: true, chroma_subsample: 2, separate_chroma_quality: false, chroma_quality: 75 };
+async function mozJpg(c, q) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  return new Blob([await squeeze({ kind: 'jpg', data: d, w: c.width, h: c.height, o: { ...MOZ, quality: q } }, [d.buffer])], { type: MIME.jpg });
+}
+/* The browser's own JPG is best for fresh photos; MozJPEG is best for ones squeezed before. */
+async function tighter(c, q) { try { if (c.width * c.height < 4e7) return await mozJpg(c, Math.round(q + (95 - q) * 0.3)); } catch (e) { console.warn(e); } return canvasBlob(c, 'jpg', q / 100); }
 /* PNG with fewer colours; quality 100 keeps them all. */
-async function encodeImage(c, type, q) {
+async function encodeImage(c, type, q, quick) {
+  const dots = c.width * c.height;
   if (type !== 'png') return canvasBlob(c, type, q / 100);
+  if (!quick && dots < 2e7) { const b = await encodeImage(c, type, q, true); try { const s = await bytes(b), t = await squeeze({ kind: 'png', data: s, level: dots > 6e6 ? 1 : 2 }, [s.buffer]); return t.length < b.size ? new Blob([t], { type: MIME.png }) : b; } catch (e) { console.warn(e); return b; } }
   if (q >= 100) return canvasBlob(c, 'png');
   await need('upng');
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
@@ -75,11 +95,14 @@ async function padded(blob, want) {
 async function bestUnder(c, type, limit, top, low = 30) {
   let lo = low, hi = type === 'png' ? 80 : top, best = null, last;
   if (type === 'png') { const whole = await encodeImage(c, type, 100); if (whole.size <= limit) return { b: whole, last: whole }; }
-  while (lo <= hi) { const q = (lo + hi) >> 1; last = await encodeImage(c, type, q); if (last.size <= limit) { best = last; lo = q + 1; } else hi = q - 1; if (type === 'png' && !best && last.size > limit * 3) break; await breathe(); }
+  while (lo <= hi) { const q = (lo + hi) >> 1; last = await encodeImage(c, type, q, true); if (last.size <= limit) { best = last; lo = q + 1; } else hi = q - 1; if (type === 'png' && !best && last.size > limit * 3) break; await breathe(); }
+  if (type === 'jpg' && lo < 74 && c.width * c.height < 4e7 && (best || last.size < limit * 1.3)) { // the stronger compressor fits a better picture into the same bytes
+    let a = low, z = top + 5; while (a <= z) { const q = (a + z) >> 1; let b; try { b = await mozJpg(c, q); } catch (e) { console.warn(e); break; } if (b.size <= limit) { best = b; a = q + 1; if (b.size > limit * 0.97) break; } else z = q - 1; }
+  } else if (type === 'png' && best) { try { const s = await bytes(best), t = await squeeze({ kind: 'png', data: s, level: 2 }, [s.buffer]); if (t.length < best.size) best = new Blob([t], { type: MIME.png }); } catch (e) { console.warn(e); } }
   return { b: best, last };
 }
 const seeThrough = c => { const s = paint(c, Math.min(300, c.width), Math.min(300, c.height)), d = s.getContext('2d').getImageData(0, 0, s.width, s.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true; return false; };
-const LEVELS = { high: { q: 88, aim: 0.92, low: 78, by: 5 }, mid: { q: 75, aim: 0.8 }, low: { q: 50, aim: 0.45 } };
+const LEVELS = { high: { q: 88, aim: 0.92, low: 78, by: 5 }, mid: { q: 75, aim: 0.68, by: 14 }, low: { q: 50, aim: 0.45, low: 8 } };
 
 async function reduce(f, o) {
   if (await moves(f)) throw new Problem('Animated images can’t be reduced without losing the animation.');
@@ -96,7 +119,7 @@ async function reduce(f, o) {
   if (!fit) {
     const l = LEVELS[o.level]; b = await encodeImage(c, type, l ? (o.level === 'high' && type === 'png' ? 100 : l.q) : o.q);
     // already squeezed before? go further until there is a real difference
-    if (l && type === extOf(f.name)) for (let by = l.by || 12, q = l.q - by; q >= (l.low || 26) && b.size > f.size * l.aim * k * k; q -= by) { const n = await encodeImage(c, type, q); if (n.size < b.size) b = n; await breathe(); }
+    if (l && type === extOf(f.name)) for (let by = l.by || 12, q = l.q - by; q >= (l.low || 26) && b.size > f.size * l.aim * k * k; q -= by) { const n = type === 'jpg' ? await tighter(c, q) : await encodeImage(c, type, q); if (n.size < b.size) b = n; await breathe(); }
   } else if (same && f.size <= limit && f.size >= least) b = f;
   else {
     const w0 = c.width;
