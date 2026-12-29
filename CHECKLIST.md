@@ -2,7 +2,14 @@
 
 What was found by running real public files through Toolfold, and where each one stands. `[x]` is fixed and checked again, `[ ]` is still open.
 
-Last full check: version 1.4.0, 29 December 2026.
+Last full check: version 1.5.0, 29 December 2026.
+
+## Recent files panel (1.5.0)
+
+- [x] Dragging an older version of a file picked up the newest one
+- [x] The new-file dot could show for files too big to keep
+- [x] Undoing a delete failed in Safari's engine
+- [x] Escape only closed the panel when it had focus
 
 ## Reliability (1.4.0)
 

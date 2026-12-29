@@ -13,8 +13,9 @@
 <body>
 <header class="top">
   <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30">Toolfold</a>
-  <nav id="menu" aria-label="Main"><a href="#/all">All tools</a><a href="#/files">Saved files</a><a href="#/how">How it works</a></nav>
+  <nav id="menu" aria-label="Main"><a href="#/all">All tools</a><a href="#/how">How it works</a></nav>
   <button type="button" class="search" id="open-search" data-icon="search"><span>Search tools</span><kbd>Ctrl K</kbd></button>
+  <button type="button" id="open-recent" data-icon="history" aria-expanded="false" aria-controls="recent" title="Recent files"><span>Recent</span></button>
   <a class="get solid" id="get-app" href="https://github.com/developer-void117/Toolfold/releases/latest/download/Toolfold.exe" data-icon="download"><span>Download for Windows</span></a>
   <button type="button" id="update" data-icon="refresh-cw" hidden><span>Check for updates</span></button>
   <button type="button" id="theme-button" role="switch" aria-label="Dark mode"><i data-icon="sun"></i><i data-icon="moon"></i></button>
@@ -28,6 +29,7 @@
   <input type="search" id="search-in" placeholder="What do you need to do?" autocomplete="off" aria-label="Search tools">
   <ul class="found" id="search-out"></ul>
 </dialog>
+<aside id="recent" aria-label="Recent files" hidden></aside>
 <dialog id="suggest" aria-label="Choose a tool"></dialog>
 <div id="toast" role="status"></div>
 <noscript>Toolfold needs JavaScript turned on.</noscript>

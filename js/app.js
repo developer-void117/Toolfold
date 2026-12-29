@@ -68,15 +68,6 @@
   const fan = kinds => el('div', { class: `fan n${kinds.length}` }, kinds.map(k => sheet(k)));
   const dropCard = (onfiles, { title, text, ...o }) => el('div', { class: 'drop' }, fan(o.kinds || []), el('div', { class: 'say' }, el('h2', {}, title), el('p', {}, text)), chooser(onfiles, o));
 
-  async function fileRows(list, redraw) {
-    return el('ul', { class: 'rows' }, list.map(f => el('li', {}, badge(f.name, f.blob),
-      el('div', { class: 'grow' }, el('b', { title: f.name }, f.name),
-        el('small', {}, `${size(f.size)} · ${new Date(f.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)),
-      canView(f.name) && iconButton(`View ${f.name}`, 'eye', () => view(f)),
-      iconButton(`Use ${f.name} in another tool`, 'arrow-right', () => suggest([new File([f.blob], f.name, { type: f.blob.type })])),
-      iconButton(`Download ${f.name}`, 'download', () => download(f.name, f.blob)),
-      redraw && iconButton(`Delete ${f.name}`, 'trash-2', async () => { await saved.remove(f.id); redraw(); }))));
-  }
   /* The file's icon, swapped for a small picture of what's inside when there is one. */
   const seen = new WeakMap();
   function badge(name, blob, note) {
@@ -170,13 +161,8 @@
   const getApp = () => el('section', { class: 'get-app' }, el('img', { src: 'icon.svg', alt: '', width: 60, height: 60 }),
     el('div', { class: 'grow' }, el('h2', {}, 'Toolfold for Windows'), el('p', {}, `The same ${TOOLS.length} tools in an app of their own. Works offline.`)),
     el('a', { class: 'get solid', href: $('#get-app').href }, icon('download'), 'Download the app'));
-  async function home() {
-    const list = (await saved.all()).slice(0, 4);
-    return () => el('div', { class: 'home' }, el('div', { class: 'hero' }, el('h1', {}, 'Your files, in any format.'), el('p', {}, 'Convert, shrink, sign and edit. Everything stays on your device.')),
-      studio(), $('#get-app').hidden ? null : getApp(), browser(),
-      list.length ? el('section', { class: 'recent' }, el('div', { class: 'browse-head' }, el('h2', {}, 'Recent files'), el('a', { href: '#/files' }, 'See all')),
-        el('ul', {}, list.map(f => el('li', {}, el('button', { type: 'button', title: `Download ${f.name}`, onclick: () => download(f.name, f.blob) }, badge(f.name, f.blob), el('span', {}, el('b', {}, f.name), el('small', {}, size(f.size))), icon('download')))))) : null);
-  }
+  const home = () => el('div', { class: 'home' }, el('div', { class: 'hero' }, el('h1', {}, 'Your files, in any format.'), el('p', {}, 'Convert, shrink, sign and edit. Everything stays on your device.')),
+    studio(), $('#get-app').hidden ? null : getApp(), browser());
 
   const pages = {
     '': home,
@@ -184,13 +170,6 @@
       Object.entries(CATS).map(([id, [name]]) => el('section', { class: 'group' }, el('h2', {}, el('a', { href: `#/c/${id}` }, name)), el('ul', { class: 'cards small' }, TOOLS.filter(t => t.cat === id).map(card))))),
     favourites: () => el('div', {}, head('Favourites'), favourites().length ? cards(favourites().map(byId).filter(Boolean))
       : el('div', { class: 'empty wide' }, icon('star'), el('p', {}, 'Press the star on any tool to keep it here.'))),
-    async files() {
-      const list = await saved.all();
-      const redraw = () => route();
-      return el('div', {}, head('Saved files', `The last ${KEEP_COUNT} files you made, stored only on this device.${DESKTOP ? '' : ' Clearing your browser data removes them.'}`,
-        list.length ? button('Delete all', async () => { if (await ask('Delete every saved file?', 'Delete')) { await saved.clear(); redraw(); } }, {}, 'trash-2') : null),
-        list.length ? await fileRows(list, redraw) : el('div', { class: 'empty wide' }, icon('folder'), el('p', {}, store.get('keep', true) ? 'Nothing here yet. Files you make will show up here.' : 'Saving is turned off in Settings.')));
-    },
     how: () => el('div', { class: 'read' }, head('How it works'),
       el('p', {}, 'Each tool is a small program that runs on your own device. Your file is read from your disk, changed in memory, and saved back to your disk. There is no server behind it, so contracts, IDs and private photos stay with you.'),
       el('h2', {}, 'What does the work'), el('p', {}, 'PDFs are read with PDF.js and edited with pdf-lib. Scans are read by Tesseract. Images are drawn on the browser’s own canvas, libheif opens iPhone photos, and Mediabunny reads and writes videos. Word files use mammoth and docx, spreadsheets use SheetJS, and locking files uses your browser’s built-in AES-256 encryption. All of it sits in the app’s folder, so it works offline.'),
@@ -205,13 +184,62 @@
         el('label', {}, el('span', {}, el('b', {}, 'Theme')), theme),
         DESKTOP && (() => { const auto = el('input', { type: 'checkbox', id: 'autocheck', checked: store.get('autocheck', false), onchange: () => store.set('autocheck', auto.checked) }); return el('label', {}, el('span', {}, el('b', {}, 'Look for updates when Toolfold opens'), el('small', {}, 'Asks GitHub which version is newest. Nothing about you or your files is sent.')), auto); })(),
         el('div', {}, el('span', {}, el('b', {}, 'Delete everything saved'), el('small', {}, 'Files, favourites, drafts and choices.')), button('Delete', async () => {
-          if (!await ask('Delete all saved files, favourites, drafts and choices?', 'Delete')) return;
-          await saved.clear().catch(() => {});
+          if (!await ask('Delete all recent files, favourites, drafts and choices?', 'Delete')) return;
+          await saved.clear().catch(() => {}); recent.draw();
           for (const k of Object.keys(localStorage)) if (k.startsWith('docshift.')) localStorage.removeItem(k);
           location.hash = '#/'; location.reload();
         }))));
     },
   };
+
+  /* ---------- recent files ---------- */
+  let depth = 0; const over = on => document.body.classList.toggle('dragging', on);
+  let dragged = null; // a recent file being pulled into a tool
+  const recent = (() => {
+    const box = $('#recent'), opener = $('#open-recent'), rows = new Map(), open_ = new Set(); let undo = null, first = true;
+    const list = el('div', { class: 'recent-list' }), sum = el('small', {}), find = el('input', { type: 'search', placeholder: 'Find a file', aria: { label: 'Find a recent file' }, oninput: () => draw() });
+    const clear = button('Clear all', async () => { if (await ask('Delete every recent file? Copies you downloaded are kept.', 'Delete')) { undo = null; await saved.clear(); draw(); } }, { class: 'quiet' });
+    box.append(el('header', {}, el('div', { class: 'grow' }, el('h2', {}, 'Recent files'), sum), clear, iconButton('Close recent files', 'x', () => show(false))), find, list,
+      el('p', { class: 'recent-foot' }, icon('shield-check'), el('span', {}, `The last ${KEEP_COUNT} files you made, kept only on this device.`)));
+    const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : new Date(t).toLocaleString([], dayOf(t) === 'Earlier' ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' }); };
+    const dayOf = t => { const d = new Date().setHours(0, 0, 0, 0); return t >= d ? 'Today' : t >= d - 864e5 ? 'Yesterday' : 'Earlier'; };
+    const asFile = f => new File([f.blob], f.name, { type: f.blob.type });
+    const narrow = () => matchMedia('(max-width:700px)').matches;
+    const actions = f => el('div', { class: 'acts' },
+      canView(f.name) && iconButton(`View ${f.name}`, 'eye', () => view(f)), iconButton(`Download ${f.name}`, 'download', () => download(f.name, f.blob)),
+      iconButton(`Use ${f.name} in another tool`, 'arrow-right', () => { if (narrow()) show(false); suggest([asFile(f)]); }),
+      iconButton(`Delete ${f.name}`, 'trash-2', async () => { await saved.remove(f.id); undo = f; await draw(); $('.undone button', list)?.focus(); }));
+    const drag = f => ({ draggable: true, ondragstart: e => { e.stopPropagation(); dragged = asFile(f); e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', f.name); }, ondragend: () => { dragged = null; depth = 0; over(false); } });
+    function entry([f, ...older]) {
+      const key = f.name + f.tool, act = () => canView(f.name) ? view(f) : download(f.name, f.blob);
+      const more = older.length ? el('details', { open: open_.has(key), ontoggle: e => open_[e.target.open ? 'add' : 'delete'](key) }, el('summary', {}, plural(older.length, 'older version')), el('ul', {}, older.map(o => el('li', drag(o), el('small', { class: 'grow' }, `${ago(o.at)} · ${size(o.size)}`), actions(o))))) : null;
+      return el('li', drag(f), el('div', { class: 'one' }, badge(f.name, f.blob), el('div', { class: 'grow' }, el('button', { type: 'button', class: 'name', title: f.name, onclick: act }, f.name), el('small', {}, [ago(f.at), size(f.size), byId(f.tool)?.name].filter(Boolean).join(' · ')), actions(f))), more);
+    }
+    let turn = 0;
+    async function draw() {
+      if (box.hidden) return; const me = ++turn, all = (await saved.all()).map(f => { if (!rows.has(f.id)) rows.set(f.id, f); return rows.get(f.id); }); if (me !== turn) return;
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean), some = all.filter(f => { const t = `${f.name} ${byId(f.tool)?.name || ''}`.toLowerCase(); return words.every(w => t.includes(w)); });
+      const groups = new Map(); for (const f of some) { const k = f.name + f.tool; groups.has(k) ? groups.get(k).push(f) : groups.set(k, [f]); }
+      const days = {}; for (const g of groups.values()) (days[dayOf(g[0].at)] ||= []).push(g);
+      sum.textContent = all.length ? `${plural(all.length, 'file')}, ${size(all.reduce((n, f) => n + f.size, 0))}` : ''; clear.hidden = !all.length; find.hidden = all.length < 6 && !find.value;
+      const at = list.scrollTop;
+      list.replaceChildren(...[
+        undo && el('div', { class: 'undone', role: 'status' }, el('span', { class: 'grow' }, `Deleted ${undo.name}`), button('Undo', async () => { const f = undo; undo = null; await saved.put(f); draw(); })),
+        ...Object.entries(days).map(([d, gs]) => el('section', {}, el('h3', {}, d), el('ul', {}, gs.map(entry)))),
+        !some.length && el('div', { class: 'none' }, all.length ? el('p', {}, 'No recent file has that name.') : !store.get('keep', true) ? el('p', {}, 'Keeping files is turned off. You can turn it on in ', el('a', { href: '#/settings' }, 'Settings'), '.') : [fan(['PDF', 'DOC', 'JPG']), el('b', {}, 'Nothing here yet'), el('p', {}, 'Files you make show up here, so you can download them again or drag them into another tool.')]),
+      ].filter(Boolean)); list.scrollTop = at;
+    }
+    function show(on) {
+      if (box.hidden === !on) return; box.hidden = !on; opener.setAttribute('aria-expanded', on); document.body.classList.toggle('with-recent', on);
+      if (on) { opener.classList.remove('new'); undo = null; find.value = ''; draw(); $('header button.icon', box).focus({ preventScroll: true, focusVisible: false }); } else if (box.contains(document.activeElement) || document.activeElement === document.body) opener.focus({ preventScroll: true });
+    }
+    opener.onclick = () => show(box.hidden);
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden && !e.defaultPrevented && !$('dialog[open]')) { e.preventDefault(); show(false); } });
+    saved.changed = () => { if (box.hidden) opener.classList.add('new'); else draw(); };
+    setInterval(() => { if (!box.hidden && !box.matches(':hover,:focus-within')) draw(); }, 60000);
+    addEventListener('hashchange', () => { if (narrow()) show(false); });
+    return { show, draw };
+  })();
 
   /* ---------- tool layouts ---------- */
   function toolPage(t) {
@@ -477,6 +505,7 @@
     if (typeof leave === 'function') leave();
     leave = null;
     const [, a = '', b] = (location.hash || '#/').split('/');
+    if (a === 'files') { history.replaceState(null, '', '#/'); recent.show(true); return route(); } // an old link
     let page;
     const t = a === 't' && byId(b);
     if (t) page = toolPage(t);
@@ -498,13 +527,11 @@
   addEventListener('hashchange', route);
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } });
 
-  let depth = 0;
-  const over = on => document.body.classList.toggle('dragging', on);
-  const hasFiles = e => e.dataTransfer?.types.includes('Files');
+  const hasFiles = e => dragged || e.dataTransfer?.types.includes('Files');
   addEventListener('dragenter', e => { if (hasFiles(e)) { depth++; over(true); } });
   addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) { depth = 0; over(false); } });
   addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-  addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; over(false); if (e.dataTransfer.files.length) receive([...e.dataTransfer.files]); });
+  addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; over(false); const own = dragged; dragged = null; if (own) { if (!$('#recent').contains(e.target)) receive([own]); } else if (e.dataTransfer.files.length) receive([...e.dataTransfer.files]); });
   addEventListener('paste', e => {
     const files = [...(e.clipboardData?.files || [])];
     if (files.length && !document.querySelector('dialog[open]')) { e.preventDefault(); receive(files); }

@@ -153,16 +153,18 @@ const saved = {
   async all() { try { return (await inStore('readonly', s => s.getAll())).reverse().map(f => f.blob instanceof ArrayBuffer ? { ...f, blob: new Blob([f.blob], { type: f.type }) } : f); } catch { return []; } },
   async add(list, toolId) {
     if (!store.get('keep', true)) return;
+    const fit = list.filter(f => f.blob.size <= KEEP_ONE); if (!fit.length) return;
     try {
-      for (const f of list) if (f.blob.size <= KEEP_ONE) {
-        const row = { name: f.name, tool: toolId, at: Date.now(), size: f.blob.size, blob: f.blob };
-        try { await inStore('readwrite', s => s.add(row)); } catch { const data = await f.blob.arrayBuffer(); await inStore('readwrite', s => s.add({ ...row, blob: data, type: f.blob.type })); } // Safari can refuse files but take their bytes
-      }
+      for (const f of fit) await saved.put({ name: f.name, tool: toolId, at: Date.now(), size: f.blob.size, blob: f.blob });
       let total = 0;
       for (const [i, f] of (await saved.all()).entries()) if ((total += f.size) > KEEP_BYTES || i >= KEEP_COUNT) await saved.remove(f.id);
+      saved.changed?.();
     } catch (e) { console.warn('Not saved', e); }
   },
   remove: id => inStore('readwrite', s => s.delete(id)),
+  async put(row) { // Safari can refuse files but take their bytes
+    try { await inStore('readwrite', s => s.put(row)); } catch { const data = await row.blob.arrayBuffer(); await inStore('readwrite', s => s.put({ ...row, blob: data, type: row.blob.type })); }
+  },
   clear: () => inStore('readwrite', s => s.clear()),
 };
 

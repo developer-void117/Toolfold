@@ -76,7 +76,7 @@ int Main(HINSTANCE instance) {
 
     if (has(L"--uninstall")) {
         const int choice = has(L"--quiet") ? IDYES : Ask(L"Uninstall Toolfold?",
-                               L"This removes the app, its shortcuts and the files listed under Saved files. "
+                               L"This removes the app, its shortcuts and the files listed under Recent files. "
                                L"Files you downloaded to your own folders are kept.",
                                {{IDYES, L"Uninstall"}});
         if (choice == IDYES) {
