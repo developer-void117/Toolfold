@@ -8,7 +8,7 @@ const jsonError = (s, e) => {
   const at = /position (\d+)/.exec(e.message)?.[1];
   return new Problem(at ? `Not valid JSON: problem on line ${s.slice(0, at).split('\n').length}. ${e.message}` : `Not valid JSON. ${e.message}`);
 };
-const readJson = s => { try { return JSON.parse(s); } catch (e) { throw jsonError(s, e); } };
+const readJson = s => { let deep = 0, most = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c === 91 || c === 123) most = Math.max(most, ++deep); else if (c === 93 || c === 125) deep--; } if (most > 1500) throw new Problem('This JSON is nested too deeply to show.'); try { return JSON.parse(s); } catch (e) { throw jsonError(s, e); } };
 const sortKeys = v => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v;
 const toBase64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 const fromBase64 = s => { try { return Uint8Array.from(atob(s.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); } catch { throw new Problem('That isn’t valid Base64.'); } };
@@ -43,7 +43,7 @@ tool({ id: 'json-csv', name: 'JSON and CSV', desc: 'Turn JSON into CSV, or CSV i
   async fn(s, o) {
     if (!s.trim()) return ''; await need('xlsx');
     if (o.to === 'csv') { const j = readJson(s); const w = XLSX.utils.json_to_sheet((Array.isArray(j) ? j : [j]).map(x => flat(x))), rows = rowsOf(w); return { text: XLSX.utils.sheet_to_csv(w), node: o.view === 'table' ? plainTable(rows) : null, info: `${plural(Math.max(0, rows.length - 1), 'row')}, ${plural(rows[0]?.length || 0, 'column')}` }; }
-    const b = XLSX.read(s, { type: 'string', raw: true }), w = b.Sheets[b.SheetNames[0]], list = XLSX.utils.sheet_to_json(w, { defval: '' }), t = JSON.stringify(list, null, 2); return { text: t, node: paintJson(t), info: plural(list.length, 'row') };
+    if (/^\s*</.test(s)) throw new Problem('This looks like a web page or XML, not CSV.'); const b = XLSX.read(s, { type: 'string', raw: true }), w = b.Sheets[b.SheetNames[0]], list = XLSX.utils.sheet_to_json(w, { defval: '' }), t = JSON.stringify(list, null, 2); return { text: t, node: paintJson(t), info: plural(list.length, 'row') };
   } });
 tool({ id: 'json-yaml', name: 'JSON and YAML', desc: 'Turn JSON into YAML, or YAML into JSON.', icon: 'file-code', cat: 'data', words: 'yml convert', sample: SAMPLE, ext: o => o.to, flip: ['yaml', 'json'], opts: [{ id: 'to', label: 'Make', choices: [['yaml', 'YAML from JSON'], ['json', 'JSON from YAML']] }],
   async fn(s, o) { if (!s.trim()) return ''; await need('yaml'); if (o.to === 'yaml') return jsyaml.dump(readJson(s), { lineWidth: -1 }); try { const t = JSON.stringify(jsyaml.load(s), null, 2); return { text: t, node: paintJson(t) }; } catch (e) { throw new Problem(`Not valid YAML. ${e.reason || ''} ${e.mark ? `Line ${e.mark.line + 1}.` : ''}`); } } });
@@ -105,7 +105,7 @@ tool({ id: 'markdown-preview', name: 'Markdown preview', desc: 'Write Markdown a
   async fn(s, o) { await need('marked', 'purify'); const h = clean(marked.parse(s)), d = el('div', { class: 'prose' }); d.innerHTML = h; for (const a of d.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener'; } return { text: h, node: o.view === 'code' ? el('span', { class: 'code' }, h) : d, info: `${plural(wordTotal(d.textContent), 'word')} · ${plural(d.querySelectorAll('h1,h2,h3,h4,h5,h6').length, 'heading')} · ${plural(d.querySelectorAll('a').length, 'link')}` }; },
   help: () => el('details', { class: 'help' }, el('summary', {}, 'Markdown in a minute'), el('ul', { class: 'cheats' }, [['# Heading', 'Big heading, ## for smaller'], ['**bold**', 'Bold'], ['*slanted*', 'Italic'], ['- item', 'Bullet list'], ['1. item', 'Numbered list'], ['[text](https://…)', 'Link'], ['> words', 'Quote'], ['`code`', 'Code'], ['| a | b |', 'Table row']].map(([c, t]) => el('li', {}, el('code', {}, c), t)))) });
 const FINDERS = {
-  mail: ['Email addresses', s => s.match(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu)], url: ['Links', s => s.match(/https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?]/g)],
+  mail: ['Email addresses', s => s.match(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu)], url: ['Links', s => s.match(/https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?]/g)],
   tel: ['Phone numbers', s => (s.match(/(?<![\w.\/-])\+?\(?\d[\d\s().-]{5,18}\d(?![\w-])/g) || []).filter(x => { const n = x.replace(/\D/g, '').length; return n >= 7 && n <= 15 && !/^\d{4}-\d\d-\d\d/.test(x) && !/^\d+(\.\d+)?$/.test(x); })],
   date: ['Dates', s => s.match(/\b\d{4}-\d\d-\d\d\b|\b\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}\b|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b/g)],
   money: ['Prices', s => s.match(/(?:[$€£¥₹]\s?\d[\d,]*(?:\.\d+)?)|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|INR|JPY)\b/g)], tag: ['Hashtags and names', s => s.match(/(?<![\p{L}\p{N}_&\/])[#@][\p{L}_][\p{L}\p{N}_]*/gu)], num: ['Numbers', s => s.match(/-?\d+(?:[,.]\d+)*/g)],

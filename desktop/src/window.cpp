@@ -12,6 +12,7 @@
 #include <fstream>
 #include <string>
 
+#include "install.h"
 #include "json.h"
 #include "log.h"
 #include "updater.h"
@@ -58,6 +59,7 @@ private:
     static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l);
     LRESULT Handle(UINT m, WPARAM w, LPARAM l);
     void StartWebView();
+    bool TryAgain();
     void Ready(ICoreWebView2Controller* controller);
     void Serve(ICoreWebView2WebResourceRequestedEventArgs* args);
     void Message(const std::wstring& text);
@@ -70,6 +72,7 @@ private:
     HWND hwnd_ = nullptr;
     bool dark_ = false;
     bool busy_ = false;  // A check or download is running.
+    int tries_ = 0;      // Failed starts of WebView2.
     UpdateResult update_;
     ComPtr<ICoreWebView2Environment> environment_;
     ComPtr<ICoreWebView2Controller> controller_;
@@ -146,13 +149,17 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {MulDiv(420, dpi, 96), MulDiv(480, dpi, 96)};
             return 0;
         }
+        case WM_TIMER:
+            KillTimer(hwnd_, w);
+            if (!controller_) StartWebView();
+            return 0;
         case WM_APP_SHOW:
             if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
             SetForegroundWindow(hwnd_);
             return 0;
         case WM_APP_UPDATE: {
             const std::unique_ptr<UpdateResult> result(reinterpret_cast<UpdateResult*>(l));
-            busy_ = false;
+            if (result->kind != UpdateResult::Kind::Progress) busy_ = false;
             ShowUpdate(*result);
             return 0;
         }
@@ -182,6 +189,7 @@ void Window::StartWebView() {
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [this](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
                 if (!Ok(result, L"WebView2 environment")) {
+                    if (TryAgain()) return S_OK;
                     Fail(L"The window could not be created. Restart your PC and try again.");
                     return S_OK;
                 }
@@ -190,7 +198,7 @@ void Window::StartWebView() {
                     hwnd_, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                                [this](HRESULT created, ICoreWebView2Controller* controller) -> HRESULT {
                                    if (Ok(created, L"WebView2 controller")) Ready(controller);
-                                   else if (created != E_ABORT) Fail(L"The window could not be created. Restart your PC and try again.");
+                                   else if (created != E_ABORT && !TryAgain()) Fail(L"The window could not be created. Restart your PC and try again.");
                                    return S_OK;
                                }).Get());
             }).Get());
@@ -198,6 +206,13 @@ void Window::StartWebView() {
         Fail(L"Toolfold needs Microsoft Edge WebView2, which is missing on this PC. Search for \"WebView2 Runtime\" on "
              L"microsoft.com, install it, and open Toolfold again.");
     }
+}
+
+// Right after an update the previous copy's browser may still be closing.
+bool Window::TryAgain() {
+    if (++tries_ > 8) return false;
+    SetTimer(hwnd_, 1, 750, nullptr);
+    return true;
 }
 
 void Window::Ready(ICoreWebView2Controller* controller) {
@@ -326,6 +341,7 @@ void Window::SetDark(bool dark) {
 void Window::Message(const std::wstring& text) {
     if (text == L"theme:dark" || text == L"theme:light") {
         const bool dark = text == L"theme:dark";
+        if (!RunningOldCopy()) DeleteOldVersion();  // The page works, so the previous version is not needed.
         SetDark(dark);
         std::ofstream(DataDir() / L"theme.dat", std::ios::trunc).put(dark ? 'd' : 'l');
     } else if (text == L"update:check" && !busy_) {
@@ -335,7 +351,15 @@ void Window::Message(const std::wstring& text) {
         busy_ = true;
         InstallUpdate(hwnd_, update_);
     } else if (text == L"update:restart" && update_.kind == UpdateResult::Kind::Installed) {
-        if (StartUpdatedApp()) DestroyWindow(hwnd_);
+        if (StartUpdatedApp()) {
+            DestroyWindow(hwnd_);
+        } else {
+            UpdateResult failed;
+            failed.message = L"The new version is installed but could not be started. Close Toolfold and open it again.";
+            ShowUpdate(failed);
+        }
+    } else if (text == L"update:cancel") {
+        CancelUpdate();
     }
 }
 
@@ -344,14 +368,20 @@ void Window::ShowUpdate(const UpdateResult& result) {
     switch (result.kind) {
         case UpdateResult::Kind::UpToDate: kind = L"latest"; break;
         case UpdateResult::Kind::Available: kind = L"available"; break;
+        case UpdateResult::Kind::Progress: kind = L"progress"; break;
         case UpdateResult::Kind::Installed: kind = L"installed"; break;
+        case UpdateResult::Kind::Cancelled: kind = L"cancelled"; break;
         case UpdateResult::Kind::Failed: break;
     }
-    // After a failed download the found version stays, so it can be tried again.
-    if (result.kind != UpdateResult::Kind::Failed) update_ = result;
+    // After a failed or stopped download the found version stays, so it can be tried again.
+    if (result.kind == UpdateResult::Kind::UpToDate || result.kind == UpdateResult::Kind::Available ||
+        result.kind == UpdateResult::Kind::Installed) {
+        update_ = result;
+    }
     if (!view_) return;
     view_->PostWebMessageAsJson((L"{\"update\":" + JsonQuote(kind) + L",\"version\":" + JsonQuote(result.version) +
-                                 L",\"message\":" + JsonQuote(result.message) + L"}").c_str());
+                                 L",\"message\":" + JsonQuote(result.message) + L",\"notes\":" + JsonQuote(result.notes) +
+                                 L",\"size\":" + std::to_wstring(result.size) + L",\"done\":" + std::to_wstring(result.done) + L"}").c_str());
 }
 
 void Window::LoadPlacement() {

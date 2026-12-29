@@ -89,8 +89,7 @@ int Main(HINSTANCE instance) {
         if (args[i] != L"--wait-for") continue;
         // The previous copy is closing after an update or install.
         UniqueHandle old(OpenProcess(SYNCHRONIZE, FALSE, wcstoul(args[i + 1].c_str(), nullptr, 10)));
-        if (old) WaitForSingleObject(old.get(), 10000);
-        DeleteOldVersion();
+        if (old) WaitForSingleObject(old.get(), 30000);
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     }
 

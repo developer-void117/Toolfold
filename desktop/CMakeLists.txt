@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Toolfold VERSION 1.3.0 LANGUAGES CXX RC)
+project(Toolfold VERSION 1.4.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,7 @@ set(UPDATE_REPO "developer-void117/Toolfold" CACHE STRING "GitHub repository che
 set(UPDATE_ASSET "Toolfold.exe" CACHE STRING "Release file downloaded by the updater")
 set(APP_ID "Toolfold" CACHE STRING "Name for the exe, data folder and shortcuts; change it to test beside an installed copy")
 set(OLD_ID "Docshift" CACHE STRING "Earlier name of the app; an installed copy under it is moved over")
+set(UPDATE_TEST_PORT "" CACHE STRING "For tests only: ask http://127.0.0.1:port instead of GitHub")
 set(APP_VERSION "${PROJECT_VERSION}" CACHE STRING "Version shown and compared with the newest release")
 
 include(FetchContent)
@@ -51,6 +52,7 @@ target_compile_definitions(Toolfold PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:OLD_ID=L"${OLD_ID}">
   $<$<COMPILE_LANGUAGE:CXX>:UPDATE_REPO=L"${UPDATE_REPO}">
   $<$<COMPILE_LANGUAGE:CXX>:UPDATE_ASSET=L"${UPDATE_ASSET}">
+  $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${UPDATE_TEST_PORT}>>:UPDATE_TEST_PORT=${UPDATE_TEST_PORT}>
   $<$<COMPILE_LANGUAGE:RC>:APP_VERSION_COMMAS=${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH}>)
 target_compile_options(Toolfold PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /permissive- /utf-8 /EHsc>)
 target_link_options(Toolfold PRIVATE /MANIFEST:NO $<$<CONFIG:Release>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>)

@@ -41,11 +41,19 @@ const MIME = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ods: 'application/vnd.oasis.opendocument.spreadsheet',
 };
-const make = (name, data, note) => ({ name, note, blob: data instanceof Blob ? data : new Blob([data], { type: MIME[extOf(name)] || 'application/octet-stream' }) });
+/* A name every system accepts, and not too long. */
+function safeName(name) {
+  const n = String(name).replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_'), dot = n.lastIndexOf('.'), end = dot > 0 && n.length - dot < 14 ? n.slice(dot) : '';
+  let head = [...n.slice(0, n.length - end.length)].slice(0, 150).join('').replace(/^[\s.]+|[\s.]+$/g, '').replace(/[\s.]+(?=-[\w]+$)/, '');
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(head)) head = '_' + head;
+  return (head || 'file') + end;
+}
+const make = (name, data, note) => ({ name: safeName(name), note, blob: data instanceof Blob ? data : new Blob([data], { type: MIME[extOf(name)] || 'application/octet-stream' }) });
 const bytes = async f => new Uint8Array(await f.arrayBuffer());
 
 async function readText(f) {
   const b = await bytes(f);
+  if (b.length > 4 && !(b[0] >= 0xfe && b[1] >= 0xfe) && b.subarray(0, 4000).includes(0)) throw new Problem(`${f.name || 'This file'} isn’t a text file.`);
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
@@ -142,11 +150,14 @@ const inStore = async (mode, fn) => {
   return new Promise((ok, bad) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => bad(t.error); });
 };
 const saved = {
-  async all() { try { return (await inStore('readonly', s => s.getAll())).reverse(); } catch { return []; } },
+  async all() { try { return (await inStore('readonly', s => s.getAll())).reverse().map(f => f.blob instanceof ArrayBuffer ? { ...f, blob: new Blob([f.blob], { type: f.type }) } : f); } catch { return []; } },
   async add(list, toolId) {
     if (!store.get('keep', true)) return;
     try {
-      for (const f of list) if (f.blob.size <= KEEP_ONE) await inStore('readwrite', s => s.add({ name: f.name, tool: toolId, at: Date.now(), size: f.blob.size, blob: f.blob }));
+      for (const f of list) if (f.blob.size <= KEEP_ONE) {
+        const row = { name: f.name, tool: toolId, at: Date.now(), size: f.blob.size, blob: f.blob };
+        try { await inStore('readwrite', s => s.add(row)); } catch { const data = await f.blob.arrayBuffer(); await inStore('readwrite', s => s.add({ ...row, blob: data, type: f.blob.type })); } // Safari can refuse files but take their bytes
+      }
       let total = 0;
       for (const [i, f] of (await saved.all()).entries()) if ((total += f.size) > KEEP_BYTES || i >= KEEP_COUNT) await saved.remove(f.id);
     } catch (e) { console.warn('Not saved', e); }

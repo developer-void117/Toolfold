@@ -322,3 +322,4 @@ pre{margin:0;font:15px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;
 
 .film video,.viewer video{display:block;width:100%;max-height:min(60vh,560px);border-radius:14px;background:#05070f}.film{margin-bottom:12px}.quick .label:not(:first-child){margin-top:6px}
 .side .go{position:sticky;bottom:14px;z-index:2}
+#updater{width:min(520px,calc(100vw - 32px));padding:26px;border-radius:24px}#updater .up-head{display:flex;gap:18px;align-items:center}#updater .up-head p{color:var(--muted);margin-top:4px}#updater progress{width:100%;margin-top:20px}#updater .news{margin-top:18px;max-height:38vh;overflow:auto;padding:14px 18px;border-radius:14px;background:var(--raise)}#updater .news ul{margin:6px 0 10px;padding-left:20px}#updater .news li{margin:5px 0}#updater .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}

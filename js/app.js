@@ -195,7 +195,7 @@
       el('p', {}, 'Each tool is a small program that runs on your own device. Your file is read from your disk, changed in memory, and saved back to your disk. There is no server behind it, so contracts, IDs and private photos stay with you.'),
       el('h2', {}, 'What does the work'), el('p', {}, 'PDFs are read with PDF.js and edited with pdf-lib. Scans are read by Tesseract. Images are drawn on the browser’s own canvas, libheif opens iPhone photos, and Mediabunny reads and writes videos. Word files use mammoth and docx, spreadsheets use SheetJS, and locking files uses your browser’s built-in AES-256 encryption. All of it sits in the app’s folder, so it works offline.'),
       el('h2', {}, 'What is kept'), el('p', {}, 'Files you make, favourites, unfinished text and your last choices are stored on this device only. Passwords, and files from the Security, Protect PDF and Unlock PDF tools, are never stored. You can turn saving off or delete everything in ', el('a', { href: '#/settings' }, 'Settings'), '.'),
-      el('h2', {}, 'What is counted'), el('p', {}, 'Nothing. There are no visitor counts, cookies or accounts. The tools are also blocked from connecting to the internet, so a mistake in one couldn’t send your file anywhere.' + (DESKTOP ? ' The app goes online only when you press Check for updates, and then it only asks GitHub for the newest version.' : ''))),
+      el('h2', {}, 'What is counted'), el('p', {}, 'Nothing. There are no visitor counts, cookies or accounts. The tools are also blocked from connecting to the internet, so a mistake in one couldn’t send your file anywhere.' + (DESKTOP ? ' The app goes online only to look for a new version on GitHub: when you press Check for updates, or when it opens if you turn that on in Settings.' : ''))),
     settings() {
       const keep = el('input', { type: 'checkbox', id: 'keep', checked: store.get('keep', true), onchange: () => store.set('keep', keep.checked) });
       const theme = el('select', { id: 'theme', onchange: () => setTheme(theme.value) }, [['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => el('option', { value: v }, t)));
@@ -203,6 +203,7 @@
       return el('div', {}, head('Settings', DESKTOP ? `Toolfold for Windows, version ${DESKTOP.version}` : ''), el('div', { class: 'panel settings' },
         el('label', {}, el('span', {}, el('b', {}, 'Keep finished files'), el('small', {}, 'Stores what you make on this device. Files from the Security tools, Protect PDF and Unlock PDF are never kept.')), keep),
         el('label', {}, el('span', {}, el('b', {}, 'Theme')), theme),
+        DESKTOP && (() => { const auto = el('input', { type: 'checkbox', id: 'autocheck', checked: store.get('autocheck', false), onchange: () => store.set('autocheck', auto.checked) }); return el('label', {}, el('span', {}, el('b', {}, 'Look for updates when Toolfold opens'), el('small', {}, 'Asks GitHub which version is newest. Nothing about you or your files is sent.')), auto); })(),
         el('div', {}, el('span', {}, el('b', {}, 'Delete everything saved'), el('small', {}, 'Files, favourites, drafts and choices.')), button('Delete', async () => {
           if (!await ask('Delete all saved files, favourites, drafts and choices?', 'Delete')) return;
           await saved.clear().catch(() => {});
@@ -269,8 +270,10 @@
       const step = async (done, total) => { meter.value = done / total; await breathe(); };
       const take = r => { if (r?.message) message = r.message; else results.push(...r); };
       await breathe();
-      if (t.each) for (const [i, f] of items.entries()) {
-        try { take(await t.run(f, o, (d, n) => step(i + d / n, items.length))); } catch (e) { failed.push(`${f.name}: ${explain(e)}`); }
+      const empty = t.accept && items.find(f => !f.size);
+      if (empty && !t.each) failed.push(`${empty.name} is empty. Remove it and try again.`);
+      else if (t.each) for (const [i, f] of items.entries()) {
+        try { if (t.accept && !f.size) throw new Problem('This file is empty.'); take(await t.run(f, o, (d, n) => step(i + d / n, items.length))); } catch (e) { failed.push(`${f.name}: ${explain(e)}`); }
         await step(i + 1, items.length);
       } else try { take(await t.run(items, o, step)); } catch (e) { failed.push(explain(e)); }
       busy = false; meter.hidden = true; draw();
@@ -420,16 +423,43 @@
   /* ---------- the Windows app ---------- */
   const tell = text => { if (DESKTOP) window.chrome.webview.postMessage(text); };
   if (DESKTOP) {
-    const b = $('#update'); let next = 'check';
-    const show = (label, then, off = false) => { b.lastElementChild.textContent = label; b.disabled = off; b.classList.toggle('solid', then !== 'check'); next = then; };
+    const b = $('#update'), num = v => v.replace(/^v/, ''); let state = 'idle', found = null, quiet = false, hidden = false;
     b.hidden = false; $('#get-app').hidden = true;
-    b.onclick = () => { tell(`update:${next}`); if (next !== 'restart') show(next === 'check' ? 'Checking…' : 'Downloading…', next, true); };
+    const label = (t, solid) => { b.lastElementChild.textContent = t; b.classList.toggle('solid', !!solid); };
+    /* One window for the whole update: what's new, the download, then the restart. */
+    const title = el('h2', {}), text = el('p', {}), bar = el('progress', { max: 1 }), notes = el('div', { class: 'news' }), row = el('div', { class: 'actions' });
+    const box = el('dialog', { id: 'updater', aria: { label: 'Update' }, onclose: () => { hidden = true; } }, el('div', { class: 'up-head' }, el('img', { src: 'icon.svg', alt: '', width: 56, height: 56 }), el('div', { class: 'grow' }, title, text)), bar, notes, row); document.body.append(box);
+    const draw = (t, x, buttons, at) => { title.textContent = t; text.textContent = x; bar.hidden = at === undefined; if (at === null) bar.removeAttribute('value'); else if (at !== undefined) bar.value = at; row.replaceChildren(...buttons); };
+    const open_ = () => { hidden = false; if (!box.open) box.showModal(); };
+    /* The release text, as plain words. */
+    const news = s => { notes.replaceChildren(); let list = null; for (const l of (s || '').split(/\r?\n/).slice(0, 60)) { const t = l.replace(/\*\*|`|^#+\s*|\[([^\]]*)\]\([^)]*\)/g, '$1').trim(); if (!t) { list = null; continue; } if (/^[-*] /.test(t)) { if (!list) notes.append(list = el('ul', {})); list.append(el('li', {}, t.slice(2))); } else { list = null; notes.append(el('p', {}, t)); } } notes.hidden = !notes.childNodes.length; };
+    /* Something that a restart would lose: a tool at work, or files that are open. */
+    const working = () => !!$('main progress:not([hidden])'), holding = () => !!$('main .work.has') || !!$('main .results .rows');
+    const offer = () => { state = 'found'; news(found.notes); label(`Update to ${num(found.version)}`, true); draw(`Toolfold ${num(found.version)} is ready`, `You have ${DESKTOP.version}.${found.size ? ` The download is ${size(found.size)}.` : ''} Toolfold restarts by itself when it’s done.`, [button('Later', () => box.close()), button('Update now', begin, { class: 'solid' }, 'download')]); };
+    const begin = () => { state = 'loading'; notes.hidden = true; label('Updating…', true); draw(`Getting Toolfold ${num(found.version)}`, 'Starting the download…', [button('Cancel', () => tell('update:cancel')), button('Hide', () => box.close())], null); tell('update:install'); };
+    const restart = () => { state = 'restarting'; label('Restarting…', true); draw('Restarting Toolfold', 'It opens again in a moment, on the page you were on.', [], null); open_(); store.set('resume', { at: location.hash, from: DESKTOP.version, when: Date.now() }); setTimeout(() => tell('update:restart'), 700); };
+    const finish = () => {
+      if (!working() && !holding()) return restart();
+      state = 'waiting'; label('Restart to update', true); notes.hidden = true; let wait = 0;
+      draw('The update is ready', working() ? 'A file is still being made, so the restart waits for it.' : 'You have files open here. Download what you need first, because open files are closed by the restart.', [button('Not yet', () => { clearInterval(wait); box.close(); }), button('Restart now', restart, { class: 'solid' }, 'refresh-cw')]); open_();
+      const busy = working(); wait = setInterval(() => { if (state !== 'waiting') return clearInterval(wait); if (busy ? !working() && !holding() : !holding() && !working()) { clearInterval(wait); restart(); } else if (busy && !working()) { clearInterval(wait); finish(); } }, 700);
+    };
+    const check = q => { quiet = q; state = 'checking'; b.disabled = true; if (!q) label('Checking…'); tell('update:check'); };
+    b.onclick = () => state === 'found' ? (offer(), open_()) : state === 'waiting' ? open_() : state === 'loading' ? open_() : state === 'idle' ? check(false) : null;
     window.chrome.webview.addEventListener('message', ({ data: r }) => {
-      if (r.update === 'latest') { show('Check for updates', 'check'); toast(`You have the newest version, ${DESKTOP.version}.`); }
-      else if (r.update === 'available') show(`Update to ${r.version.replace(/^v/, '')}`, 'install');
-      else if (r.update === 'installed') show('Restart to finish', 'restart');
-      else { show(next === 'install' ? 'Try the update again' : 'Check for updates', next); toast(r.message, 6000); }
+      b.disabled = false;
+      if (r.update === 'latest') { state = 'idle'; label('Check for updates'); if (!quiet) toast(`You have the newest version, ${DESKTOP.version}.`); }
+      else if (r.update === 'available') { found = r; offer(); if (!quiet) open_(); }
+      else if (r.update === 'progress') { if (state !== 'loading') return; const part = r.size ? Math.min(1, r.done / r.size) : null; label(part === null ? 'Updating…' : `Updating ${Math.round(part * 100)}%`, true); text.textContent = r.size ? `${size(r.done)} of ${size(r.size)}` : size(r.done); if (part !== null) bar.value = part; }
+      else if (r.update === 'installed') finish();
+      else if (r.update === 'cancelled') { offer(); box.close(); toast('The update was stopped. Nothing changed.'); }
+      else if (state === 'restarting') { state = 'idle'; label('Check for updates'); draw('Almost there', r.message, [button('Close', () => box.close())]); open_(); }
+      else if (state === 'loading') { state = 'found'; label('Try the update again', true); draw('The update didn’t finish', `${r.message} Your current version still works.`, [button('Close', () => box.close()), button('Try again', begin, { class: 'solid' }, 'refresh-cw')]); open_(); }
+      else { state = 'idle'; label('Check for updates'); if (!quiet) toast(r.message, 6000); }
     });
+    const back = store.get('resume', null); store.set('resume', null);
+    if (back && back.from !== DESKTOP.version && Date.now() - back.when < 600000) { if (back.at && !location.hash) location.hash = back.at; setTimeout(() => toast(`Toolfold is now version ${DESKTOP.version}.`, 5000), 900); }
+    if (store.get('autocheck', false)) setTimeout(() => state === 'idle' && check(true), 4000);
   } else if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) $('#get-app').hidden = true;
 
   /* ---------- start ---------- */

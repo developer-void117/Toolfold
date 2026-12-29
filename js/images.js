@@ -41,6 +41,8 @@ async function moves(f) { // animated?
 }
 const saveAs = f => ['jpg', 'png', 'webp'].includes(extOf(f.name)) ? extOf(f.name) : extOf(f.name) === 'heic' ? 'jpg' : 'png';
 const SAVE = { id: 'type', label: 'Save as', choices: [['same', 'Same as original'], ['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP']] };
+/* What the file really is, whatever its name says. */
+async function isReally(f, type) { const b = await bytes(f.slice(0, 12)), s = String.fromCharCode(...b); return type === 'jpg' ? s.startsWith('\xff\xd8') : type === 'png' ? s.startsWith('\x89PNG') : type === 'webp' ? s.startsWith('RIFF') && s.endsWith('WEBP') : false; }
 const typeOf = (f, o) => o.type === 'same' ? saveAs(f) : o.type;
 const STILL = 'Only the first frame of the animation was kept';
 
@@ -87,7 +89,7 @@ async function reduce(f, o) {
     const r = all.sort((a, b) => a.blob.size - b.blob.size)[0]; r.note += ` · ${extOf(r.name).toUpperCase()} was smallest`; return [r];
   }
   const type = typeOf(f, o), img = await loadImage(f), side = o.side === 'own' ? o.px : +o.side, k = side ? Math.min(1, side / Math.max(img.width, img.height)) : 1;
-  const same = type === extOf(f.name) && k === 1, back = type === 'jpg' ? '#fff' : null, notes = [];
+  const same = k === 1 && await isReally(f, type), back = type === 'jpg' ? '#fff' : null, notes = [];
   let c = paint(img, img.width * k, img.height * k, back), b;
   const fit = o.level === 'limit' || o.level === 'part', limit = o.level === 'part' ? f.size * o.part / 100 : o.kb * 1000, least = o.level === 'limit' && o.least > 0 ? o.least * 1000 : 0;
   if (least >= limit) throw new Problem('“At least” has to be smaller than the limit.');
@@ -166,7 +168,7 @@ picTool({ id: 'resize-image', name: 'Resize images', desc: 'Change the size in p
     if (w > 16000 || h > 16000 || w * h > 1.2e8) throw new Problem(`That would be ${w.toLocaleString()} × ${h.toLocaleString()} pixels, which is too large to make. Choose a smaller size.`);
     if (o.cap === 'kb' && o.least >= o.kb) throw new Problem('“At least” has to be smaller than the limit.');
     if (+o.turn) { const side = +o.turn % 180, c = el('canvas', { width: side ? i.height : i.width, height: side ? i.width : i.height }), g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(o.turn * Math.PI / 180); g.drawImage(i, -i.width / 2, -i.height / 2, i.width, i.height); i = c; }
-    if (w === i.width && h === i.height && !+o.turn && t === extOf(f.name) && (o.cap !== 'kb' || f.size <= o.kb * 1000 && f.size >= o.least * 1000) && !(inUnits(o) && o.unit !== 'px') && !await moves(f)) return [make(f.name, new Blob([f], { type: MIME[t] }), `${w} × ${h} · Already this size, so it was left as it is`)];
+    if (w === i.width && h === i.height && !+o.turn && await isReally(f, t) && (o.cap !== 'kb' || f.size <= o.kb * 1000 && f.size >= o.least * 1000) && !(inUnits(o) && o.unit !== 'px') && !await moves(f)) return [make(f.name, new Blob([f], { type: MIME[t] }), `${w} × ${h} · Already this size, so it was left as it is`)];
     const back = t === 'jpg' ? '#fff' : null; let c;
     if (!size_ || o.fit === 'stretch') c = paint(i, w, h, back);
     else {

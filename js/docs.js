@@ -215,12 +215,13 @@ docTool({ id: 'slides-to-text', name: 'PowerPoint to text', desc: 'Pull the word
 const SHEETS = ['xlsx', 'xls', 'ods', 'csv', 'tsv'];
 async function readBook(file, dense = false) {
   await need('xlsx');
-  const e = extOf(file.name);
+  const e = extOf(file.name), first = await bytes(file.slice(0, 4));
+  if (['xlsx', 'ods'].includes(e) && !(first[0] === 0x50 && first[1] === 0x4b) && !(first[0] === 0xd0 && first[1] === 0xcf)) throw new Problem(`${file.name} is damaged or isn't really a spreadsheet.`);
   try {
     if (e === 'csv' || e === 'tsv') return XLSX.read(await readText(file), { type: 'string', raw: true, dense, FS: e === 'tsv' ? '\t' : undefined });
     if (e === 'json') { const j = JSON.parse(await readText(file)); const b = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(b, XLSX.utils.json_to_sheet((Array.isArray(j) ? j : [j]).map(flat), { dense }), 'Data'); return b; }
     return XLSX.read(await file.arrayBuffer(), { cellDates: false, dense, cellHTML: false, cellFormula: !dense });
-  } catch (x) { throw new Problem(/password/i.test(x.message) ? `${file.name} is password-protected.` : `${file.name} couldn't be read. It may be damaged.`); }
+  } catch (x) { if (x instanceof Problem) throw x; throw new Problem(/password/i.test(x.message) ? `${file.name} is password-protected.` : `${file.name} couldn't be read. It may be damaged.`); }
 }
 const flat = (o, at = '', out = {}) => {
   if (o === null || typeof o !== 'object') { out[at || 'value'] = o; return out; }

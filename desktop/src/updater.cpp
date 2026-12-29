@@ -4,7 +4,9 @@
 #include <winhttp.h>
 
 #include <array>
+#include <atomic>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -19,23 +21,43 @@ namespace {
 constexpr wchar_t kApiPath[] = L"/repos/" UPDATE_REPO L"/releases/latest";
 constexpr wchar_t kDownloadPrefix[] = L"https://github.com/" UPDATE_REPO L"/releases/download/";
 constexpr size_t kMaxReply = 2 * 1024 * 1024;
-constexpr size_t kMaxExe = 64 * 1024 * 1024;
+constexpr size_t kMaxExe = 128 * 1024 * 1024;
+constexpr int kTries = 6;
+std::atomic<bool> cancelled = false;
+
+// Tests can build a copy that asks a server on this PC instead of GitHub.
+#ifdef UPDATE_TEST_PORT
+constexpr INTERNET_PORT kPort = UPDATE_TEST_PORT;
+constexpr DWORD kSecure = 0;
+#else
+constexpr INTERNET_PORT kPort = INTERNET_DEFAULT_HTTPS_PORT;
+constexpr DWORD kSecure = WINHTTP_FLAG_SECURE;
+#endif
 
 struct InternetCloser {
     void operator()(void* h) const { WinHttpCloseHandle(h); }
 };
 using Internet = std::unique_ptr<void, InternetCloser>;
 
-// Returns the HTTP status, or 0 if there was no usable answer.
-DWORD Get(const std::wstring& host, const std::wstring& path, size_t limit, std::string& body) {
+// Returns the HTTP status, or 0 if there was no usable answer. When `body` already holds the start of
+// the file, only the rest is asked for.
+DWORD Get(const std::wstring& address, const std::wstring& path, size_t limit, std::string& body,
+          const std::function<void(size_t)>& progress = {}) {
+#ifdef UPDATE_TEST_PORT
+    const std::wstring host = address.empty() ? address : L"127.0.0.1";
+#else
+    const std::wstring& host = address;
+#endif
     Internet session(WinHttpOpen(L"Toolfold", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
     if (!session) return 0;
     WinHttpSetTimeouts(session.get(), 10000, 10000, 15000, 30000);
-    Internet connection(WinHttpConnect(session.get(), host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));
+    Internet connection(WinHttpConnect(session.get(), host.c_str(), kPort, 0));
     if (!connection) return 0;
     Internet request(WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
-    if (!request || !WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) ||
+                                        WINHTTP_DEFAULT_ACCEPT_TYPES, kSecure));
+    const std::wstring range = body.empty() ? L"" : L"Range: bytes=" + std::to_wstring(body.size()) + L"-";
+    if (!request || !WinHttpSendRequest(request.get(), range.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : range.c_str(),
+                                        range.empty() ? 0 : static_cast<DWORD>(range.size()), nullptr, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.get(), nullptr)) {
         Log(L"Update request failed: %lu", GetLastError());
         return 0;
@@ -45,13 +67,16 @@ DWORD Get(const std::wstring& host, const std::wstring& path, size_t limit, std:
                              &size, nullptr)) {
         return 0;
     }
+    if (status != 206) body.clear();  // The server sent the whole file.
     std::vector<char> chunk(64 * 1024);
     for (;;) {
+        if (progress && cancelled) return 0;
         DWORD read = 0;
         if (!WinHttpReadData(request.get(), chunk.data(), static_cast<DWORD>(chunk.size()), &read)) return 0;
         if (read == 0) return status;
         if (body.size() + read > limit) return 0;
         body.append(chunk.data(), read);
+        if (progress && status < 300) progress(body.size());
     }
 }
 
@@ -94,6 +119,7 @@ UpdateResult Check() {
 
     UpdateResult r;
     r.version = json->Text(L"tag_name");
+    r.notes = json->Text(L"body");
     if (ParseVersion(r.version) <= ParseVersion(APP_VERSION)) {
         r.kind = UpdateResult::Kind::UpToDate;
         return r;
@@ -102,6 +128,7 @@ UpdateResult Check() {
         for (const Json& asset : assets->items) {
             if (asset.Text(L"name") != UPDATE_ASSET) continue;
             r.url = asset.Text(L"browser_download_url");
+            if (const Json* bytes = asset.Find(L"size")) r.size = static_cast<size_t>(bytes->number);
             const std::wstring digest = asset.Text(L"digest");
             if (digest.starts_with(L"sha256:")) r.sha256 = digest.substr(7);
         }
@@ -113,10 +140,49 @@ UpdateResult Check() {
     return r;
 }
 
-UpdateResult Install(const UpdateResult& update) {
+void Post(HWND window, UpdateResult result) {
+    auto owned = std::make_unique<UpdateResult>(std::move(result));
+    if (PostMessageW(window, WM_APP_UPDATE, 0, reinterpret_cast<LPARAM>(owned.get()))) owned.release();
+}
+
+UpdateResult Stopped() {
+    UpdateResult r;
+    r.kind = UpdateResult::Kind::Cancelled;
+    return r;
+}
+
+UpdateResult Install(HWND window, const UpdateResult& update) {
     std::string exe;
+    ULONGLONG last = 0;
+    const auto progress = [&](size_t done) {
+        if (GetTickCount64() - last < 150) return;
+        last = GetTickCount64();
+        UpdateResult r;
+        r.kind = UpdateResult::Kind::Progress;
+        r.version = update.version;
+        r.size = update.size;
+        r.done = done;
+        Post(window, std::move(r));
+    };
     const std::wstring path = update.url.substr(wcslen(L"https://github.com"));
-    if (Get(L"github.com", path, kMaxExe, exe) != 200) return Failure(L"The download did not finish. Try again.");
+    // A dropped connection carries on from where it stopped.
+    for (int i = 0;; ++i) {
+        const size_t before = exe.size();
+        const DWORD status = Get(L"github.com", path, kMaxExe, exe, progress);
+        if (cancelled) return Stopped();
+        if (status == 200 || status == 206) {
+            // A server that hangs up early looks the same as the end of the file, so the hash decides.
+            if (SamePath(Sha256(exe), update.sha256)) break;
+            if (!update.size || exe.size() >= update.size) exe.clear();
+        } else if (status == 416) {
+            exe.clear();
+        }
+        if (exe.size() > before) i = 0;  // It is getting somewhere.
+        if (i + 1 >= kTries) return Failure(L"The download did not finish. Check your internet connection and try again.");
+        Log(L"Download stopped at %zu bytes (status %lu), trying again", exe.size(), status);
+        for (int wait = 0; wait < 20 && !cancelled; ++wait) Sleep(50 * (i + 1));
+        if (cancelled) return Stopped();
+    }
     if (!SamePath(Sha256(exe), update.sha256) || !exe.starts_with("MZ")) {
         return Failure(L"The downloaded file did not match GitHub's checksum, so it was not installed.");
     }
@@ -150,11 +216,6 @@ UpdateResult Install(const UpdateResult& update) {
     return r;
 }
 
-void Post(HWND window, UpdateResult result) {
-    auto owned = std::make_unique<UpdateResult>(std::move(result));
-    if (PostMessageW(window, WM_APP_UPDATE, 0, reinterpret_cast<LPARAM>(owned.get()))) owned.release();
-}
-
 }  // namespace
 
 void CheckForUpdate(HWND window) {
@@ -162,8 +223,11 @@ void CheckForUpdate(HWND window) {
 }
 
 void InstallUpdate(HWND window, const UpdateResult& update) {
-    std::thread([window, update] { Post(window, Install(update)); }).detach();
+    cancelled = false;
+    std::thread([window, update] { Post(window, Install(window, update)); }).detach();
 }
+
+void CancelUpdate() { cancelled = true; }
 
 bool StartUpdatedApp() {
     std::wstring command = L"\"" + ExePath() + L"\" --wait-for " + std::to_wstring(GetCurrentProcessId());
@@ -174,6 +238,7 @@ bool StartUpdatedApp() {
         Log(L"Starting the new version failed: %lu", GetLastError());
         return false;
     }
+    AllowSetForegroundWindow(pi.dwProcessId);  // So the new window comes to the front.
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;

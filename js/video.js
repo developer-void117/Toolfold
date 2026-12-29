@@ -32,7 +32,7 @@ function filmPlan(v, f, o) {
   if (o.level === 'limit' || o.level === 'part') {
     const total = (o.level === 'limit' ? o.mb * 1e6 : f.size * (long / v.length) * o.part / 100) * 8 * 0.96 / long; if (audio > total * 0.25) audio = Math.max(32000, total * 0.25); video = Math.min(total - audio, Math.max(v.rate, 200000) * 1.05);
     if (video < 25000) throw new Problem(`${size(o.level === 'limit' ? o.mb * 1e6 : f.size * o.part / 100)} is too small for ${clock(long)} of video. Raise the limit, shorten the video or remove the sound.`);
-    for (const s of [1080, 720, 540, 360, 240]) if (video / dots(side) < 0.028 && s < Math.min(side, v.w, v.h)) side = s; // too few bits for this many dots
+    for (const s of [1080, 720, 540, 360, 240]) if (video < v.rate * 0.55 && video / dots(side) < 0.028 && s < Math.min(side, v.w, v.h)) side = s; // too few bits for this many dots
   } else { const [bits, most] = FILM_LEVEL[o.level]; video = Math.max(60000, Math.min(bits * dots(side), v.rate * most * Math.min(1, fps / v.fps + 0.15))); }
   const [w, h] = shape(side); return { start, end, w, h, fps, sound, audio, video, limit: o.level === 'limit' ? o.mb * 1e6 : 0, guess: Math.min((video + audio) * long / 8, f.size * 1.02) };
 }

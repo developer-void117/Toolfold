@@ -2,7 +2,21 @@
 
 What was found by running real public files through Toolfold, and where each one stands. `[x]` is fixed and checked again, `[ ]` is still open.
 
-Last full check: version 1.3.0, 29 December 2026.
+Last full check: version 1.4.0, 29 December 2026.
+
+## Reliability (1.4.0)
+
+Every file tool was given 12 kinds of awkward file (empty, cut short, random bytes, changed bytes, wrong type, very long or odd names), and every text tool 14 kinds of awkward text with every setting, in Chrome, Firefox and WebKit, the engine behind Safari.
+
+- [x] Finished files could get names that Windows doesn't accept, or that were too long
+- [x] Empty files and random data were turned into empty documents instead of being refused
+- [x] A picture with the wrong ending kept that wrong ending
+- [x] One very long line could freeze "Pull out links and emails" in Safari's engine
+- [x] Saved files could fail to save in Safari's engine
+- [x] A video limit lowered the picture size when it didn't need to
+- [x] Large files work in Chrome: 1,000-page PDF, 100-megapixel photo, 200,000-row sheet, 600 MB file, 6-minute video
+- [ ] The video reducer needs a browser that can make videos. It didn't run in the WebKit test build; real Safari is untested
+- [ ] Not tested on real phones or a real Mac
 
 ## PDF to Word: extra pages
 
@@ -45,7 +59,7 @@ Page counts were measured by opening each Word file in LibreOffice. Microsoft Wo
 - [x] An AV1 option made larger files than H.264 on the test PC, so it was left out
 - [ ] AVI and WMV files can't be opened
 - [ ] iPhone HEVC videos depend on the device being able to open them. Not tested
-- [ ] Long videos (over a few minutes) have not been tested
+- [ ] Tested up to 6 minutes. Longer videos have not been tested
 
 ## Other converters
 
@@ -57,6 +71,7 @@ Page counts were measured by opening each Word file in LibreOffice. Microsoft Wo
 
 - [x] An installed Docshift becomes Toolfold and keeps favourites and saved files
 - [x] Old shortcuts, the old entry in Settings > Apps and the old copy are removed
+- [x] Updates download, restart and reopen on the same page by themselves
+- [x] A dropped connection made an update fail. It now carries on from where it stopped
 - [ ] The app isn't signed, so Windows may show an "unknown publisher" warning
 - [ ] Printing from the app has not been tested
-- [ ] Only Chrome and the Windows app are tested. Firefox, Safari and phones are not
